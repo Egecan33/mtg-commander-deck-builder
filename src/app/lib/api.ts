@@ -324,6 +324,8 @@ import type { ConflictReport } from '@/engine/collection/conflicts';
 import type { RatingKey } from '@/engine/rating';
 import type { Budget } from './budget';
 import type { RoleNeed } from '@/engine/targets';
+import type { CraftSuggestion, MetaDeckStatus } from '@/engine/meta';
+export type { CraftSuggestion, MetaDeckStatus };
 import type {
   ArenaRarity, AxisId, Bracket, BracketReport, Card, CardScore, Color, Deck, DeckNetwork, DeckRating, PackageId, PackageKind, PackagePlan, DeckSummary,
   FixChange, FixResult, Format, FoundCombo, ImproveGoals, Role, SwapProposal, Targets, Wildcards,
@@ -857,6 +859,37 @@ export interface DiscoverState {
 }
 export interface DiscoverTiersResponse { tiers: DiscoverTier[]; cards: CardLookup }
 
+/** A fetch of the metagame that is running or last ran (POST /api/meta). */
+export interface MetaRefreshState {
+  running: boolean; format: string | null; startedAt: string | null; finishedAt: string | null; error: string | null;
+  /** The last few progress lines. */
+  lines: string[];
+}
+/**
+ * GET /api/meta?arenaFormat=pioneer -> MetaResponse   the stored metagame of a 60-card constructed
+ *        format against the active MTG Arena collection. `decks` are cheapest to finish first (those
+ *        within the wildcards in hand, then by rare and mythic wildcards needed); `crafts` are the
+ *        cards the collection lacks ranked by the share of the metagame they unlock, weighted by
+ *        copies. `fetchedAt` null: never fetched. `tracked` false: the source has no such format
+ *        (Timeless). Never asks the network. 400 outside a constructed format.
+ * POST /api/meta {arenaFormat} -> MetaResponse   fetches that format's metagame from the source now
+ *        (opt-in; about two minutes, one request every five seconds); poll GET while `refresh.running`.
+ *        409 while a fetch is running.
+ */
+export interface MetaResponse {
+  format: string; label: string; tracked: boolean;
+  source: string; sourceUrl: string;
+  fetchedAt: string | null;
+  /** The period the shares cover, as the source names it, and the decks they were counted over. */
+  period: string | null; decksCounted: number | null;
+  /** The wildcards of the MTG Arena collection the decks were held against. */
+  wildcards: Wildcards;
+  decks: MetaDeckStatus[];
+  crafts: CraftSuggestion[];
+  refresh: MetaRefreshState;
+  cards: CardLookup;
+}
+
 export interface PrintingResponse {
   card: ClientCard | null;
   /** Copies asked for by a quantity in front of the text (1 without one). */
@@ -1048,6 +1081,8 @@ export const startDiscover = (bracket: Bracket, scope: DiscoverScope = 'owned', 
   call<DiscoverState>('POST', '/api/discover', { bracket, scope, freeOnly, arenaFormat });
 export const getDiscover = (bracket: Bracket, scope: DiscoverScope = 'owned', freeOnly = false, signal?: AbortSignal, arenaFormat?: ArenaFormat) =>
   call<DiscoverState>('GET', `/api/discover${query({ bracket, scope, freeOnly: freeOnly ? 1 : undefined, arenaFormat })}`, undefined, signal);
+export const getMeta = (arenaFormat?: ArenaFormat, signal?: AbortSignal) => call<MetaResponse>('GET', `/api/meta${query({ arenaFormat })}`, undefined, signal);
+export const refreshMeta = (arenaFormat?: ArenaFormat) => call<MetaResponse>('POST', '/api/meta', { arenaFormat });
 export const getDiscoverTiers = (bracket: Bracket, commander: string, scope: DiscoverScope = 'owned', freeOnly = false, arenaFormat?: ArenaFormat) =>
   call<DiscoverTiersResponse>('POST', '/api/discover/tiers', { bracket, commander, scope, freeOnly, arenaFormat });
 

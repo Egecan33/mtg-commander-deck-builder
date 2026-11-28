@@ -189,7 +189,7 @@ export function Browser({
               <input type="checkbox" checked={query.owned} onChange={(e) => set('owned', e.target.checked)} /> Owned
             </label>
             <label className="flex cursor-pointer items-center gap-1.5 text-ash" title="Hide cards that are off-colour, banned, over the copy limit or break the target bracket">
-              <input type="checkbox" checked={query.legalOnly} onChange={(e) => set('legalOnly', e.target.checked)} data-testid="filter-legal" /> Legal at this bracket
+              <input type="checkbox" checked={query.legalOnly} onChange={(e) => set('legalOnly', e.target.checked)} data-testid="filter-legal" /> {maxCopies > 1 ? 'Legal, in the deck colours' : 'Legal at this bracket'}
             </label>
             <label className="flex cursor-pointer items-center gap-1.5 text-ash">
               <input type="checkbox" checked={query.hideInDeck} onChange={(e) => set('hideInDeck', e.target.checked)} /> Not in deck

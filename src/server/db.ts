@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS product_cards (
   PRIMARY KEY (product_id, oracle_id)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sync_state (step TEXT PRIMARY KEY, finished_at TEXT NOT NULL, info TEXT NOT NULL);
+-- The metagame of the 60-card constructed formats (opt-in, \`pnpm sync meta\`): one list per archetype
+-- as the source wrote it, and when each format was last fetched.
+CREATE TABLE IF NOT EXISTS meta_decks (
+  format TEXT NOT NULL, archetype TEXT NOT NULL, name TEXT NOT NULL, share REAL NOT NULL, list TEXT NOT NULL,
+  source_url TEXT NOT NULL, fetched_at TEXT NOT NULL, PRIMARY KEY (format, archetype)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS meta_formats (format TEXT PRIMARY KEY, fetched_at TEXT NOT NULL, info TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS collection_boxes (
   id TEXT PRIMARY KEY, collection_id TEXT NOT NULL, product_id TEXT NOT NULL, name TEXT NOT NULL, added_at TEXT NOT NULL, deck_id TEXT
 );

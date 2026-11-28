@@ -11,6 +11,7 @@ import { createDeck, getDiscover, getDiscoverTiers, startDiscover, type CardLook
 import { commanderHref } from '../lib/links';
 import { BAND_VAR, BRACKETS, bandOf, bracketName, fmtPrice } from '../lib/ui';
 import { CONSTRUCTED_OUT_OF_SCOPE, formatLabel, isConstructedFormat } from '../lib/formats';
+import { MetaView } from './MetaView';
 
 const tierLabel = (t: DiscoverTier) =>
   t.kind === 'crafted' ? 'Within your wildcards' : t.kind === 'unlimited' ? 'Whole Arena pool' : t.cap === null ? 'Unlimited' : t.cap === 0 ? 'Owned only' : `Up to ${t.cap} buys`;
@@ -53,6 +54,9 @@ export default function DiscoverPage() {
   const [lazy, setLazy] = useState<Record<string, DiscoverTier[] | 'loading'>>({});
   const [picked, setPicked] = useState<string>('0');
   const [creating, setCreating] = useState(false);
+  // Constructed formats: the decks built from the collection, or the current metagame against it.
+  const [view, setView] = useState<'mine' | 'meta'>('mine');
+  const showMeta = con && view === 'meta';
   const run = useRef(0);
 
   const ready = status?.ready === true;
@@ -175,6 +179,14 @@ export default function DiscoverPage() {
         )}
       </div>
 
+      {con && (
+        <div className="seg mt-4" role="group" aria-label="What to show">
+          <button type="button" aria-pressed={view === 'mine'} onClick={() => setView('mine')} data-testid="discover-view-mine">Built from my collection</button>
+          <button type="button" aria-pressed={view === 'meta'} onClick={() => setView('meta')} data-testid="discover-view-meta">Meta decks and what to craft</button>
+        </div>
+      )}
+      {showMeta && buildFormat && isConstructedFormat(buildFormat) && <MetaView format={buildFormat} />}
+      {!showMeta && <>
       {state?.status === 'empty' && (
         <div className="mt-8 max-w-[40rem] rounded-md border border-dashed border-slag p-5" data-testid="discover-empty">
           <p className="display text-[1.1rem]">Import your collection first</p>
@@ -302,6 +314,7 @@ export default function DiscoverPage() {
           );
         })}
       </ol>
+      </>}
     </div>
   );
 }

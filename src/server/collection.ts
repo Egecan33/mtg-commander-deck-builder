@@ -119,8 +119,9 @@ export function ownedSet(): Set<string> {
 }
 
 /**
- * The owned oracle ids of one collection, active or not. An Arena deck's wildcards and "owned" count
- * against its own collection (`deckCollection`), whichever collection is active.
+ * oracleId -> owned copies of one collection, active or not. An Arena deck's wildcards and "owned" count
+ * against its own collection (`deckCollection`), whichever collection is active; a constructed deck
+ * is counted by copies.
  */
 export function ownedQuantitiesOf(id: string): ReadonlyMap<string, number> {
   return id === activeCollectionId() ? ownedQuantities() : quantitiesOf(id);
