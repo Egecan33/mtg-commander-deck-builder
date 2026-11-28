@@ -1,11 +1,11 @@
 import type { ExportResponse, ImportResponse } from '@/app/lib/api';
 import { notOnArena } from './arena';
-import { deckSizeOf, isBrawlFormat } from '@/engine/format';
+import { deckSizeOf, formatLabel, isArenaFormat, isConstructedFormat } from '@/engine/format';
 import { canLead } from '@/engine/rules';
 import { exportArenaDecklist, exportDecklist, parseDecklist } from '@/engine/text';
 import type { Bracket, Deck } from '@/engine/types';
 import { cardLookup } from './cards';
-import { activeFormat, deckCollection, deckFormat, ownedSetOf } from './collection';
+import { activeFormat, deckCollection, deckFormat, ownedQuantitiesOf, ownedSetOf } from './collection';
 import { MAX_NAME } from './decks';
 import { HttpError, type Body } from './http';
 import { getCardDb } from './store';
@@ -22,15 +22,17 @@ export function importText(body: Body): ImportResponse {
   const db = getCardDb();
   // A list without sections: its commander is spotted by the active collection's format (Brawl: planeswalkers too).
   const format = activeFormat(body.arenaFormat);
-  const parsed = parseDecklist(body.text, db, { isCommanderEligible: (c) => canLead(c, format), size: deckSizeOf(format) });
+  const constructed = isConstructedFormat(format);
+  const parsed = parseDecklist(body.text, db, { isCommanderEligible: (c) => canLead(c, format), size: deckSizeOf(format), constructed });
   const name =
     typeof body.name === 'string' && body.name.trim()
       ? body.name.trim().slice(0, MAX_NAME)
-      : parsed.commanders.map((id) => db.get(id)?.frontName).filter(Boolean).join(' + ') || 'Imported deck';
+      : parsed.commanders.map((id) => db.get(id)?.frontName).filter(Boolean).join(' + ') || (constructed ? `Imported ${formatLabel(format)} deck` : 'Imported deck');
   const deck: Deck = {
     id: null, name, commanders: parsed.commanders, companion: parsed.companion, chosenColor: null,
     main: parsed.main, targetBracket: bracket as Bracket, themeWeights: null,
     ...(format === 'standardbrawl' ? { arenaFormat: 'standardbrawl' as const } : {}),
+    ...(constructed ? { arenaFormat: format } : {}),
   };
   return {
     deck, unresolved: parsed.unresolved, ignored: parsed.ignored,
@@ -51,9 +53,12 @@ export function exportText(deck: Deck): string {
  */
 export function exportArena(deck: Deck): ExportResponse {
   const format = deckFormat(deck);
-  const brawl = isBrawlFormat(format);
+  const brawl = isArenaFormat(format);
   const db = getCardDb(format);
-  const text = exportArenaDecklist(deck, db, brawl ? { owned: ownedSetOf(deckCollection(deck)) } : {});
+  // A constructed deck is counted by copies: the printing to craft is named when a copy is missing.
+  const text = exportArenaDecklist(deck, db, isConstructedFormat(format)
+    ? { ownedQty: ownedQuantitiesOf(deckCollection(deck)) }
+    : brawl ? { owned: ownedSetOf(deckCollection(deck)) } : {});
   const names = text
     .split('\n')
     .map((l) => /^\d+ (.+?)(?: \([A-Z0-9]+\) \S+)?$/.exec(l)?.[1])

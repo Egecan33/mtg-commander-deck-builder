@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { DiscoverEntry, DiscoverScope, DiscoverState, DiscoverTier, DiscoverTiersResponse } from '@/app/lib/api';
-import { buyTiers, discoverCandidates, eagerTiers, preScore, quickFit, wildcardTiers, type TierDeck } from '@/engine/builder';
-import { isBrawlFormat, isLegalIn } from '@/engine/format';
-import type { Bracket, Card, EngineContext, Format } from '@/engine/types';
+import {
+  archetypeShell, buyTiers, constructedArchetypes, constructedTier, discoverCandidates, eagerTiers, preScore, quickFit, tierAtLeast, wildcardTiers,
+  type TierDeck,
+} from '@/engine/builder';
+import { axisLabel } from '@/engine/features';
+import { isArenaFormat, isBrawlFormat, isConstructedFormat, isLegalIn, isSixtyFormat } from '@/engine/format';
+import { isLandCard } from '@/engine/summary';
+import type { Bracket, Card, ConstructedFormat, EngineContext, Format } from '@/engine/types';
 import { cardLookup, toClientCard } from './cards';
-import { activeCollectionId, activeFormat, ownedSet } from './collection';
+import { activeCollectionId, activeFormat, ownedQuantities, ownedSet } from './collection';
 import { freeOwnedSet } from './holders';
 import { HttpError } from './http';
 import { getSettings } from './settings';
@@ -56,7 +61,12 @@ const searchFormat = (arena?: unknown): Format => activeFormat(arena);
 function keyOf(bracket: Bracket, scope: DiscoverScope, freeOnly: boolean, format: Format): string {
   const ids = [...ownedFor(freeOnly)].sort();
   // A Brawl result also depends on the wildcards it was built within.
-  const budget = isBrawlFormat(format) ? getWildcards(activeCollectionId()).wildcards : null;
+  const budget = isArenaFormat(format) ? getWildcards(activeCollectionId()).wildcards : null;
+  // A constructed result is built from copy counts, and has no bracket or scope to tell results apart.
+  if (isConstructedFormat(format)) {
+    const qty = [...ownedQuantities()].sort(([a], [b]) => (a < b ? -1 : 1));
+    return createHash('sha1').update(JSON.stringify(['constructed', qty, getCardDb(format).all().length, format, budget])).digest('hex');
+  }
   return createHash('sha1').update(JSON.stringify([bracket, scope, freeOnly, ids, getCardDb(format).all().length, format, budget])).digest('hex');
 }
 
@@ -67,7 +77,7 @@ function keyOf(bracket: Bracket, scope: DiscoverScope, freeOnly: boolean, format
 function context(commander: string, bracket: Bracket, format: Format): EngineContext {
   const s = getSettings();
   // EDHREC has no Standard Brawl data.
-  const { data } = format === 'standardbrawl' ? { data: null } : peekEdhrec([commander], bracket);
+  const { data } = isSixtyFormat(format) ? { data: null } : peekEdhrec([commander], bracket);
   return { db: getCardDb(format), edhrec: data, mldOverrides: s.mldOverrides, extraTurnOverrides: s.extraTurnOverrides };
 }
 
@@ -95,12 +105,65 @@ const withCards = (job: Job): DiscoverState => {
   return { ...s, ms: s.status === 'running' ? Date.now() - job.started : s.ms, cards: cardLookup(ids) };
 };
 
+/**
+ * Best from collection in a 60-card constructed format: there are no commanders, so the entries are
+ * archetypes (the mono-colour and two-colour combinations the collection can field, each with the
+ * theme its owned cards support best). Every build is one unit of work with a pause after it.
+ */
+async function runConstructed(job: Job, format: ConstructedFormat): Promise<void> {
+  const s = job.state;
+  const settings = getSettings();
+  const db = getCardDb(format);
+  const ctx: EngineContext = { db, edhrec: null, mldOverrides: settings.mldOverrides, extraTurnOverrides: settings.extraTurnOverrides };
+  const ownedQty = ownedQuantities();
+  const wildcards = getWildcards(activeCollectionId()).wildcards;
+  const archetypes = constructedArchetypes(db, ownedQty);
+  s.considered = 15;
+  s.built = archetypes.length;
+  s.stage = 'Building decks';
+  // Per archetype: the owned-only deck with and without the theme, then within wildcards, then the whole pool.
+  s.total = archetypes.length;
+  for (const a of archetypes) {
+    await tick();
+    let themed = a.theme !== null;
+    let ownedTier = constructedTier('owned', archetypeShell(a, format, themed), ctx, ownedQty, wildcards);
+    if (a.theme !== null) {
+      await tick();
+      const plain = constructedTier('owned', archetypeShell(a, format, false), ctx, ownedQty, wildcards);
+      if (plain.rating > ownedTier.rating) { ownedTier = plain; themed = false; }
+    }
+    await tick();
+    const crafted = tierAtLeast(constructedTier('crafted', archetypeShell(a, format, themed), ctx, ownedQty, wildcards), ownedTier);
+    await tick();
+    const unlimited = tierAtLeast(constructedTier('unlimited', archetypeShell(a, format, themed), ctx, ownedQty, wildcards), crafted);
+    // The face of the entry: the deck's first spell (the build's best pick), shown where a commander would be.
+    const face = ownedTier.deck.main.map((e) => db.get(e.oracleId)).find((c) => !!c && !isLandCard(db.features(c.oracleId) ?? { landWeight: 1 } as never))
+      ?? ownedTier.deck.main.map((e) => db.get(e.oracleId)).find((c) => !!c);
+    if (!face) { s.done++; continue; }
+    const theme = themed && a.theme ? axisLabel(a.theme) : null;
+    const entry: DiscoverEntry = {
+      commander: toClientCard(face, db, ownedSet()), preScore: a.copies, basis: 'text',
+      tiers: [ownedTier, crafted, unlimited].map((t) => toTier(t, ctx)),
+      key: a.key, title: theme ? `${a.title} ${theme}` : a.title, colors: a.colors, theme,
+    };
+    s.entries = [...s.entries, entry].sort((x, y) => y.tiers[0].rating - x.tiers[0].rating || y.preScore - x.preScore);
+    s.done++;
+  }
+  s.status = 'done';
+  s.stage = '';
+}
+
 async function run(job: Job, bracket: Bracket, scope: DiscoverScope, freeOnly: boolean, format: Format): Promise<void> {
   const s = job.state;
   try {
+    if (isConstructedFormat(format)) {
+      await runConstructed(job, format);
+      s.ms = Date.now() - job.started;
+      return;
+    }
     const db = getCardDb(format);
     const owned = ownedFor(freeOnly);
-    const wildcards = isBrawlFormat(format) ? getWildcards(activeCollectionId()).wildcards : null;
+    const wildcards = isArenaFormat(format) ? getWildcards(activeCollectionId()).wildcards : null;
     const ownedCards = [...owned].map((id) => db.get(id)).filter((c): c is Card => !!c && isLegalIn(c, db));
     // 'unowned': every commander the collection does not hold, ranked by what the owned cards build around it.
     const candidates = scope === 'owned' ? discoverCandidates(db, owned, true) : discoverCandidates(db, owned, false).filter((c) => !owned.has(c.oracleId));
@@ -203,7 +266,7 @@ export function discoverTiers(bracket: Bracket, commander: unknown, scope: Disco
   const entry = typeof commander === 'string' ? job?.state.entries.find((e) => e.commander.oracleId === commander) : undefined;
   if (!job || !entry) throw new HttpError(404, 'That commander is not in the result for this bracket. Run the search again.');
   // On Arena the wildcard tiers come with the result; there are no buy-count tiers.
-  if (isBrawlFormat(format)) return { tiers: [], cards: {} };
+  if (isArenaFormat(format)) return { tiers: [], cards: {} };
   let tiers = job.lazy.get(entry.commander.oracleId);
   if (!tiers) {
     const ctx = context(entry.commander.oracleId, bracket, format);

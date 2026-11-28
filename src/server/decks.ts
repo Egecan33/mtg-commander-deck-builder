@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { DeckTile } from '@/app/lib/api';
 import { analyzeBracket } from '@/engine/brackets';
-import { packageMinimum } from '@/engine/format';
+import { isConstructedFormat, packageMinimum } from '@/engine/format';
 import { deckNetwork } from '@/engine/network';
 import { packageDef } from '@/engine/packages';
 import { rateDeck } from '@/engine/rating';
 import { deckSize } from '@/engine/rules';
 import { ROLE_LABEL } from '@/engine/targets';
-import type { Bracket, Color, Deck, DeckEntry, DeckNetwork, Role } from '@/engine/types';
+import type { Bracket, Color, ConstructedFormat, Deck, DeckEntry, DeckNetwork, Role } from '@/engine/types';
+
+const COLOR_ORDER: readonly Color[] = ['W', 'U', 'B', 'R', 'G'];
 import { cardLookup } from './cards';
 import { activeCollectionId, collectionKind, deckCollection, deckFormat } from './collection';
 import { deckKey, engineContext } from './context';
@@ -87,7 +89,7 @@ export function sanitizeDeck(input: unknown): Deck {
     const packageTargets: Record<string, number> = {};
     // A package holds at least 8 cards, 5 in a Standard Brawl deck (the engine holds a Standard Brawl
     // pin on a Commander deck to 8 again).
-    const least = packageMinimum(input.arenaFormat === 'standardbrawl' ? 'standardbrawl' : 'commander');
+    const least = packageMinimum(input.arenaFormat === 'standardbrawl' || isConstructedFormat(input.arenaFormat as string) ? 'standardbrawl' : 'commander');
     for (const [id, n] of Object.entries(input.packageTargets as Record<string, unknown>)) {
       const def = packageDef(id);
       if (def && def.kind !== 'core' && typeof n === 'number' && Number.isFinite(n)) packageTargets[id] = Math.min(40, Math.max(least, Math.round(n)));
@@ -98,6 +100,9 @@ export function sanitizeDeck(input: unknown): Deck {
   if (typeof input.collectionId === 'string' && ID.test(input.collectionId)) deck.collectionId = input.collectionId;
   // 'brawl' is what a missing value means, so it is not stored: existing Arena decks stay as they are.
   if (input.arenaFormat === 'standardbrawl') deck.arenaFormat = 'standardbrawl';
+  else if (isConstructedFormat(input.arenaFormat as string)) deck.arenaFormat = input.arenaFormat as ConstructedFormat;
+  // The colours a constructed deck is built in (W, U, B, R, G; duplicates and anything else dropped).
+  if (Array.isArray(input.colors)) deck.colors = COLOR_ORDER.filter((c) => (input.colors as unknown[]).includes(c));
   return deck;
 }
 

@@ -2,6 +2,7 @@ import type { BoxTake, CollectionAdjustResponse, CollectionInfo } from '@/app/li
 import { parseCollection } from '@/engine/text';
 import type { UnresolvedLine } from '@/engine/text';
 import type { Deck, Format } from '@/engine/types';
+import { isConstructedFormat } from '@/engine/format';
 import { PHYSICAL_COLLECTION } from './db';
 import { HttpError } from './http';
 import { findPrinting } from './printings';
@@ -39,8 +40,12 @@ export function collectionKind(id: string): 'manual' | 'arena' | null {
 
 export type ArenaFormat = NonNullable<Deck['arenaFormat']>;
 
-/** `arenaFormat` from a request or a stored deck: 'standardbrawl', else 'brawl' (what a missing one means). */
-export const readArenaFormat = (value: unknown): ArenaFormat => (value === 'standardbrawl' ? 'standardbrawl' : 'brawl');
+/**
+ * `arenaFormat` from a request or a stored deck: 'standardbrawl' or one of the 60-card constructed
+ * formats (Standard, Alchemy, Pioneer, Historic, Timeless), else 'brawl' (what a missing one means).
+ */
+export const readArenaFormat = (value: unknown): ArenaFormat =>
+  (value === 'standardbrawl' || isConstructedFormat(value as string) ? (value as ArenaFormat) : 'brawl');
 
 /**
  * The format a collection's decks are built in: for an Arena collection MTG Arena's Brawl, or
@@ -117,6 +122,11 @@ export function ownedSet(): Set<string> {
  * The owned oracle ids of one collection, active or not. An Arena deck's wildcards and "owned" count
  * against its own collection (`deckCollection`), whichever collection is active.
  */
+export function ownedQuantitiesOf(id: string): ReadonlyMap<string, number> {
+  return id === activeCollectionId() ? ownedQuantities() : quantitiesOf(id);
+}
+
+/** The owned oracle ids of one collection, active or not (see `ownedQuantitiesOf` for the copy counts). */
 export function ownedSetOf(id: string): Set<string> {
   return id === activeCollectionId() ? ownedSet() : new Set(quantitiesOf(id).keys());
 }

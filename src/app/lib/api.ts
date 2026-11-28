@@ -820,6 +820,16 @@ export interface DiscoverEntry {
   /** What the ratings were computed from: cached EDHREC data for this commander ('edhrec'), or the card text alone ('text'). Same as the deck page. */
   basis: 'edhrec' | 'text';
   tiers: DiscoverTier[];
+  /**
+   * A 60-card constructed format has no commanders: its entries are archetypes. Then `key` is the
+   * entry's id (its colours, 'RG'), `title` its name ('Red-Green Counters'), `colors` the colours
+   * the decks are built in and `theme` the theme's label or null; `commander` is the deck's best
+   * spell, shown as its face, and `preScore` the owned copies in those colours. Absent for Commander and Brawl.
+   */
+  key?: string;
+  title?: string;
+  colors?: Color[];
+  theme?: string | null;
 }
 /** Whose commanders "Best from collection" ranks: the ones in the collection, or the ones that are not. */
 export type DiscoverScope = 'owned' | 'unowned';

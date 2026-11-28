@@ -20,6 +20,12 @@ export interface ParseDecklistOptions {
   isCommanderEligible?: (card: Card) => boolean;
   /** Cards in a finished deck, commander(s) included (default 100; Standard Brawl is 60). */
   size?: number;
+  /**
+   * A 60-card constructed list (Standard, Pioneer, ...): there is no commander, so none is looked
+   * for and a card under a "Commander" header joins the deck; a "Companion" line and the
+   * "Sideboard" section are read and left out (`ignored`), since neither is supported yet.
+   */
+  constructed?: boolean;
 }
 
 /** Largest quantity a single line may carry; anything above is treated as a typo, not a count. */
@@ -251,6 +257,15 @@ export function parseDecklist(text: string, db: CardDb, options: ParseDecklistOp
     }
   });
 
+  if (options.constructed) {
+    for (const id of commanders) {
+      const card = db.get(id);
+      if (card) addMain(card, 1);
+    }
+    const left = [...ignored];
+    if (companion) left.push({ line: 0, text: `Companion: ${db.get(companion)?.name ?? companion} (companions are not supported yet)` });
+    return { commanders: [], companion: null, main: [...main.values()], unresolved, ignored: left };
+  }
   if (commanders.length > 0) {
     // A commander listed again in the deck section is the same physical card, not a second copy.
     for (const id of commanders) {
@@ -309,17 +324,22 @@ export function exportDecklist(deck: Deck, db: CardDb): string {
  * cheapest Arena printing ("1 Infernal Grasp (OMB) 18"), so Arena's import crafts that printing
  * and spends the wildcard the deck page counted.
  */
-export function exportArenaDecklist(deck: Deck, db: CardDb, opts: { owned?: ReadonlySet<string> } = {}): string {
+export function exportArenaDecklist(deck: Deck, db: CardDb, opts: { owned?: ReadonlySet<string>; ownedQty?: ReadonlyMap<string, number> } = {}): string {
   const line = (oracleId: string, qty: number): string[] => {
     const card = db.get(oracleId);
     if (!card || qty <= 0) return [];
     const name = card.layout === 'split' ? card.name : card.frontName;
-    const printing = opts.owned && !opts.owned.has(oracleId) && !isBasicLand(card) ? card.arenaPrinting : null;
+    const missing = opts.ownedQty ? (opts.ownedQty.get(oracleId) ?? 0) < qty : !!opts.owned && !opts.owned.has(oracleId);
+    const printing = (opts.owned || opts.ownedQty) && missing && !isBasicLand(card) ? card.arenaPrinting : null;
     return [printing ? `${qty} ${name} (${printing.set}) ${printing.number}` : `${qty} ${name}`];
   };
   const sections: string[] = [];
   if (deck.commanders.length > 0) sections.push(['Commander', ...deck.commanders.flatMap((id) => line(id, 1))].join('\n'));
   if (deck.companion) sections.push(['Companion', ...line(deck.companion, 1)].join('\n'));
-  sections.push(['Deck', ...deck.main.flatMap((e) => line(e.oracleId, e.qty))].join('\n'));
+  // One line per card: a locked entry and the copies beside it are the same card to Arena.
+  const merged = new Map<string, number>();
+  for (const e of deck.main) if (e.qty > 0) merged.set(e.oracleId, (merged.get(e.oracleId) ?? 0) + Math.floor(e.qty));
+  // With copy counts (`ownedQty`, a constructed deck), the printing is named when any copy has to be crafted.
+  sections.push(['Deck', ...[...merged].flatMap(([id, qty]) => line(id, qty))].join('\n'));
   return sections.join('\n\n') + '\n';
 }

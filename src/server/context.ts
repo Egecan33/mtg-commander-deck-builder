@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AnalyzeResponse, ArenaReport, EdhrecStatus, NetworkResponse } from '@/app/lib/api';
 import { analyzeBracket } from '@/engine/brackets';
-import { isBrawlFormat } from '@/engine/format';
+import { isArenaFormat, isConstructedFormat, isSixtyFormat } from '@/engine/format';
 import { deckNetwork } from '@/engine/network';
 import { packagePlan, withCohesion } from '@/engine/packages';
 import { rateDeck } from '@/engine/rating';
@@ -10,10 +10,10 @@ import { focusThemeWeights, resolveThemeWeights, summarizeDeck, themeFocus } fro
 import { roleNeeds, targetsFor } from '@/engine/targets';
 import type { RoleNeed } from '@/engine/targets';
 import type { BracketReport, Card, CardScore, Deck, DeckNetwork, DeckRating, PackagePlan, DeckSummary, EngineContext, Targets } from '@/engine/types';
-import { overBudget, toCraft, wildcardsNeeded } from '@/engine/wildcards';
+import { copiesToCraft, overBudget, toCraft, wildcardsNeeded, wildcardsNeededByCopies } from '@/engine/wildcards';
 import type { ServerCardDb } from './carddb';
 import { cardLookup, poolIndex } from './cards';
-import { deckCollection, deckFormat, ownedSetOf } from './collection';
+import { deckCollection, deckFormat, ownedQuantitiesOf, ownedSetOf } from './collection';
 import { peekEdhrec } from './edhrec';
 import { boxMatchFor, deckConflicts } from './holders';
 import { getSettings } from './settings';
@@ -29,7 +29,7 @@ export function engineContext(deck: Deck): { ctx: EngineContext; edhrec: EdhrecS
   const settings = getSettings();
   // EDHREC has no data for Standard Brawl: it is off there, whatever the setting says.
   const format = deckFormat(deck);
-  const { data, status } = format === 'standardbrawl' ? { data: null, status: 'off' as const } : peekEdhrec(deck.commanders, deck.targetBracket);
+  const { data, status } = isSixtyFormat(format) ? { data: null, status: 'off' as const } : peekEdhrec(deck.commanders, deck.targetBracket);
   return {
     // An Arena deck is checked and built against its format's view of the card data (Brawl or Standard Brawl).
     ctx: { db: getCardDb(format), edhrec: data, mldOverrides: settings.mldOverrides, extraTurnOverrides: settings.extraTurnOverrides },
@@ -45,7 +45,7 @@ export function deckKey(deck: Deck): string {
   const theme = deck.themeWeights ? Object.entries(deck.themeWeights).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
   const wanted = deck.roleTargets ? Object.entries(deck.roleTargets).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
   const packages = deck.packageTargets ? Object.entries(deck.packageTargets).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : null;
-  const shape = [deck.commanders, deck.companion, deck.chosenColor, deck.targetBracket, deck.arenaFormat ?? null, theme, deck.main.map((e) => [e.oracleId, e.qty]), wanted, packages];
+  const shape = [deck.commanders, deck.companion, deck.chosenColor, deck.targetBracket, deck.arenaFormat ?? null, theme, deck.main.map((e) => [e.oracleId, e.qty]), wanted, packages, deck.colors ?? null];
   return createHash('sha1').update(JSON.stringify(shape)).digest('hex');
 }
 
@@ -193,7 +193,16 @@ export function analyzeResponse(deck: Deck): AnalyzeResponse {
  * Commander deck.
  */
 export function arenaReport(deck: Deck, ctx: EngineContext): ArenaReport | null {
-  if (!isBrawlFormat(deckFormat(deck))) return null;
+  const format = deckFormat(deck);
+  if (!isArenaFormat(format)) return null;
+  if (isConstructedFormat(format)) {
+    // A constructed deck plays up to four of a card: wildcards are counted by copies.
+    const qty = ownedQuantitiesOf(deckCollection(deck));
+    const lines = copiesToCraft(deck, ctx.db, qty);
+    const needed = wildcardsNeededByCopies(deck, ctx.db, qty);
+    const have = getWildcards(deckCollection(deck)).wildcards;
+    return { needed, have, over: overBudget(needed, have), toCraft: lines, noData: ctx.db.all().length === 0 };
+  }
   const owned = ownedSetOf(deckCollection(deck));
   const needed = wildcardsNeeded(deck, ctx.db, owned);
   const have = getWildcards(deckCollection(deck)).wildcards;

@@ -2,7 +2,7 @@ import type {
   CardFilters, CardSort, CardsResponse, ColorLetter, ColorMode, CommanderSort, CommandersResponse, PartnersResponse, ScoredCard,
 } from '@/app/lib/api';
 import { overlapKey } from '@/engine/builder';
-import { bracketOf, formatOf, isBrawlFormat } from '@/engine/format';
+import { bracketOf, constructedColors, formatOf, isArenaFormat, isBrawlFormat, isConstructedFormat } from '@/engine/format';
 import { inPackage, packageDef, tagsOf } from '@/engine/packages';
 import type { PackageDef } from '@/engine/packages';
 import { canPair } from '@/engine/rules';
@@ -136,8 +136,12 @@ export function browseCards(deck: Deck, query: CardsQuery): CardsResponse {
   const maxPrice = optNumber(f.maxPrice);
   const type = typeof f.type === 'string' && f.type.trim() ? f.type.trim().toLowerCase() : null;
   // "Owned" on a Brawl deck is its own (Arena) collection, as in a build; a Commander deck reads the active one.
-  const owned = isBrawlFormat(formatOf(db)) ? ownedSetOf(deckCollection(deck)) : ownedSet();
+  const owned = isArenaFormat(formatOf(db)) ? ownedSetOf(deckCollection(deck)) : ownedSet();
   const ownedOnly = f.owned === true;
+  // A constructed deck has no identity rule, so nothing gates an off-colour card: "fits the deck"
+  // then also means inside the colours the deck is built in.
+  const built = isConstructedFormat(formatOf(db)) ? constructedColors(deck, db) : null;
+  const deckColours = built?.known ? new Set<Color>(built.colors) : null;
   const legalOnly = f.legalAtBracket === true;
   const inDeck = typeof f.inDeck === 'boolean' ? f.inDeck : null;
   const deckIds = inDeck === null ? null : new Set<string>([...deck.commanders, ...deck.main.map((e) => e.oracleId)]);
@@ -154,6 +158,7 @@ export function browseCards(deck: Deck, query: CardsQuery): CardsResponse {
   for (const i of order) {
     const card = cards[i];
     if (legalOnly && scores[i].gate) continue;
+    if (legalOnly && deckColours && card.colorIdentity.some((c) => !deckColours.has(c))) continue;
     if (mvMin !== null && card.cmc < mvMin) continue;
     if (mvMax !== null && card.cmc > mvMax) continue;
     if (maxPrice !== null && !(typeof card.priceUsd === 'number' && card.priceUsd <= maxPrice)) continue;

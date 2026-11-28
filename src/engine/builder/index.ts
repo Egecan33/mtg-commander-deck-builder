@@ -6,5 +6,8 @@ export { fixDeck, isRatingKey } from './fix';
 export { OVERLAP_BONUS, completePackage, fallNote, overlapKey, rankPackage } from './package';
 export type { PackagePick } from './package';
 export { mulberry32 } from './pool';
-export { BUY_TIERS, buyTiers, buysOf, discoverCandidates, eagerTiers, preScore, quickFit, wildcardTiers } from './discover';
-export type { TierDeck } from './discover';
+export {
+  BUY_TIERS, archetypeShell, buyTiers, buysOf, constructedArchetypes, constructedTier, craftsOf, discoverCandidates, eagerTiers, preScore, quickFit,
+  tierAtLeast, wildcardTiers,
+} from './discover';
+export type { Archetype, TierDeck } from './discover';

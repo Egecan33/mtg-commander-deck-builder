@@ -3,8 +3,8 @@ import { formatOf, isLegalIn, isSixtyFormat, libraryShareOf } from '../format';
 import { canLead, isBasicLand } from '../rules';
 import { createScorer } from '../scoring';
 import { isLandCard } from '../summary';
-import type { Bracket, BuildOptions, Card, CardDb, Color, Deck, EngineContext, Wildcards } from '../types';
-import { wildcardsNeeded } from '../wildcards';
+import type { AxisId, Bracket, BuildOptions, Card, CardDb, Color, Deck, EngineContext, Wildcards } from '../types';
+import { copiesToCraft, wildcardsNeeded, wildcardsNeededByCopies } from '../wildcards';
 import { autoBuild } from './auto';
 import { improveDeck } from './goals';
 import { applySwaps } from './improve';
@@ -160,4 +160,111 @@ export function buyTiers(base: Deck, ctx: EngineContext, owned: Set<string>, cap
     }
     return tier(cap, deck, ctx, owned);
   });
+}
+
+// ---- 60-card constructed formats: archetypes in place of commanders ------------------------------
+
+const COLOR_ORDER: readonly Color[] = ['W', 'U', 'B', 'R', 'G'];
+const COLOR_WORD: Record<Color, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+/** Owned nonland copies in an archetype's colours (at most four of a card) under which it is not listed: it could not fill a deck's 36 spell slots. */
+export const ARCHETYPE_MIN_COPIES = 24;
+/** ...and each of its colours must bring at least this many copies of its own (colourless cards alone are not a red deck). */
+export const ARCHETYPE_MIN_PER_COLOUR = 8;
+/** Owned copies on a theme (strength 0.5 or more) from which the archetype is built around it. */
+export const ARCHETYPE_THEME_COPIES = 12;
+
+/** A deck to look for in a constructed format: one or two colours and, when the collection supports one, a theme. */
+export interface Archetype {
+  /** Stable id: the colours, e.g. 'R' or 'RG'. */
+  key: string;
+  colors: Color[];
+  /** 'Mono-Red', 'Red-Green'. */
+  title: string;
+  /** The theme the owned cards of those colours support best, or null. */
+  theme: AxisId | null;
+  /** Owned nonland copies in the colours (at most four of a card). */
+  copies: number;
+}
+
+/**
+ * The archetypes a collection can field in the database's constructed format: each of the five
+ * mono-colour and ten two-colour combinations whose owned, legal nonland cards come to at least
+ * `ARCHETYPE_MIN_COPIES` copies (and `ARCHETYPE_MIN_PER_COLOUR` of each colour's own cards), with the theme most of those copies share. Colourless cards count for every archetype.
+ */
+export function constructedArchetypes(db: CardDb, ownedQty: ReadonlyMap<string, number>): Archetype[] {
+  const cards: { card: Card; qty: number; axes: [AxisId, number][] }[] = [];
+  for (const [id, qty] of ownedQty) {
+    const card = db.get(id);
+    const f = card ? db.features(id) : undefined;
+    if (!card || !f || qty < 1 || !isLegalIn(card, db) || isLandCard(f)) continue;
+    const axes: [AxisId, number][] = [];
+    for (const [axis, a] of Object.entries(f.axes)) if (axis !== 'typal' && Math.max(a.e, a.p) >= 0.5) axes.push([axis, Math.max(a.e, a.p)]);
+    cards.push({ card, qty: Math.min(4, Math.floor(qty)), axes });
+  }
+  const combos: Color[][] = [];
+  for (let i = 0; i < COLOR_ORDER.length; i++) {
+    combos.push([COLOR_ORDER[i]!]);
+    for (let j = i + 1; j < COLOR_ORDER.length; j++) combos.push([COLOR_ORDER[i]!, COLOR_ORDER[j]!]);
+  }
+  const out: Archetype[] = [];
+  for (const colors of combos) {
+    let copies = 0;
+    const own: Record<string, number> = {};
+    const themes = new Map<AxisId, number>();
+    for (const { card, qty, axes } of cards) {
+      if (card.colorIdentity.some((c) => !colors.includes(c))) continue;
+      copies += qty;
+      for (const c of card.colorIdentity) own[c] = (own[c] ?? 0) + qty;
+      for (const [axis, strength] of axes) themes.set(axis, (themes.get(axis) ?? 0) + qty * strength);
+    }
+    if (copies < ARCHETYPE_MIN_COPIES) continue;
+    if (colors.some((c) => (own[c] ?? 0) < ARCHETYPE_MIN_PER_COLOUR)) continue;
+    const best = [...themes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    out.push({
+      key: colors.join(''), colors,
+      title: colors.length === 1 ? `Mono-${COLOR_WORD[colors[0]!]}` : colors.map((c) => COLOR_WORD[c]).join('-'),
+      theme: best && best[1] >= ARCHETYPE_THEME_COPIES ? best[0] : null,
+      copies,
+    });
+  }
+  return out;
+}
+
+/** The empty deck an archetype is built from: its colours and, with `themed`, its theme at full weight. */
+export function archetypeShell(a: Archetype, format: Deck['arenaFormat'], themed: boolean): Deck {
+  const theme: Record<AxisId, number> | null = themed && a.theme
+    ? { [a.theme]: 1, ...(a.theme.startsWith('typal:') ? { typal: 0.8 } : {}) }
+    : null;
+  return {
+    id: null, name: '', commanders: [], companion: null, chosenColor: null, main: [], targetBracket: 3, themeWeights: theme,
+    colors: [...a.colors], ...(format ? { arenaFormat: format } : {}),
+  };
+}
+
+/** The cards of a constructed deck that need crafting: more copies in the deck than the collection holds (basic lands are free). */
+export function craftsOf(deck: Deck, ownedQty: ReadonlyMap<string, number>, db: CardDb): string[] {
+  return copiesToCraft(deck, db, ownedQty).map((l) => l.oracleId);
+}
+
+/**
+ * One tier of an archetype, as in `wildcardTiers`: 'owned' uses only the copies the collection
+ * holds, 'crafted' adds copies within the wildcards, 'unlimited' draws on the whole pool. Wildcards
+ * are counted by copies.
+ */
+export function constructedTier(
+  kind: 'owned' | 'crafted' | 'unlimited', shellDeck: Deck, ctx: EngineContext, ownedQty: ReadonlyMap<string, number>, wildcards: Wildcards,
+): TierDeck {
+  const owned = new Set(ownedQty.keys());
+  const deck = autoBuild(shellDeck, ctx, {
+    ownedOnly: kind === 'owned', owned, ownedQty, maxPriceUsd: null, seed: 1, ...(kind === 'crafted' ? { wildcards } : {}),
+  });
+  return {
+    cap: kind === 'owned' ? 0 : null, deck, rating: rateDeck(deck, ctx).rating, buys: craftsOf(deck, ownedQty, ctx.db), kind,
+    wildcards: wildcardsNeededByCopies(deck, ctx.db, ownedQty),
+  };
+}
+
+/** A looser tier never rates below the tighter one: its own greedy build is kept only when it is better. */
+export function tierAtLeast(built: TierDeck, floor: TierDeck): TierDeck {
+  return built.rating > floor.rating ? built : { ...floor, cap: null, kind: built.kind };
 }

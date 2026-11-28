@@ -1,17 +1,21 @@
 import type { BuildMode, BuildResponse, HeldBy } from '@/app/lib/api';
-import { ADD_ONE_ROLES, MAX_GOAL_SWAPS, addOne, completePackage, replaceCard, swapIn, autoBuild, fillRest, fixDeck, improveDeck, isRatingKey, suggestSwaps } from '@/engine/builder';
-import { isBrawlFormat } from '@/engine/format';
+import { ADD_ONE_ROLES, MAX_GOAL_SWAPS, addOne, completePackage, replaceCard, swapIn, autoBuildReport, fillRestReport, fixDeck, improveDeck, isRatingKey, suggestSwaps } from '@/engine/builder';
+import { formatLabel, isArenaFormat, isConstructedFormat } from '@/engine/format';
 import { isPackageId } from '@/engine/packages';
 import { RATING_WEIGHTS } from '@/engine/rating';
 import { ROLE_LABEL } from '@/engine/targets';
 import type { Bracket, BuildOptions, Deck, EngineContext, FixResult, ImproveGoals, Role, SwapProposal } from '@/engine/types';
 import { cardLookup } from './cards';
-import { deckCollection, deckFormat, ownedSet, ownedSetOf } from './collection';
+import { deckCollection, deckFormat, ownedQuantitiesOf, ownedSet, ownedSetOf } from './collection';
 import { engineContext } from './context';
 import { deckConflicts, freeOwnedSet, heldByFor, selfHolders } from './holders';
 import { HttpError, intParam, isObject } from './http';
 import { getWildcards } from './wildcards';
 
+/** What each build mode is called in the app, for the constructed formats' "not available yet" message. */
+const CONSTRUCTED_OFF: Partial<Record<BuildMode, string>> = {
+  swaps: 'Suggest swaps', improve: 'Improve', add: 'Add one', replace: 'Replace', swapin: 'Swap in', fix: 'Fix deck', package: 'Complete package',
+};
 const MODES: readonly BuildMode[] = ['auto', 'fill', 'swaps', 'improve', 'add', 'replace', 'swapin', 'fix', 'package'];
 export const MAX_PROPOSAL_COUNT = 30;
 
@@ -71,19 +75,28 @@ export function runBuild(deck: Deck, mode: unknown, rawOptions: unknown): BuildR
   // A Brawl deck: "owned" is its own (Arena) collection's cards, whichever collection is active, and
   // "Only what I can craft" (on unless `craftableOnly: false`) caps the cards not owned per rarity by
   // that collection's wildcards, in place of the dollar cap. Arena collections have no boxes or built decks.
-  const brawl = isBrawlFormat(deckFormat(deck));
+  const format = deckFormat(deck);
+  const brawl = isArenaFormat(format);
+  const constructed = isConstructedFormat(format);
   const owned = brawl ? ownedSetOf(deckCollection(deck)) : ownedOnly && o.freeOnly === true ? freeOwnedSet(selfHolders(deck)) : ownedSet();
   const wildcards = brawl && o.craftableOnly !== false ? getWildcards(deckCollection(deck)).wildcards : null;
   const maxPriceUsd = brawl ? null : ((price as number | null | undefined) ?? null);
-  const options: BuildOptions = { ownedOnly, owned, maxPriceUsd, seed, goals, wildcards };
+  // A constructed deck plays up to four of a card: builds are held to the copies its collection has.
+  const options: BuildOptions = { ownedOnly, owned, maxPriceUsd, seed, goals, wildcards, ...(constructed ? { ownedQty: ownedQuantitiesOf(deckCollection(deck)) } : {}) };
+  if (constructed && mode !== 'auto' && mode !== 'fill') {
+    throw new HttpError(400, `${CONSTRUCTED_OFF[mode as BuildMode] ?? 'This'} is not available for ${formatLabel(format)} decks yet: those tools swap single cards and assume a commander. Use Build or Fill the rest, and the card browser.`);
+  }
   const { ctx } = engineContext(deck);
   const held = (proposals: SwapProposal[]) => heldByFor(deck, proposals.map((p) => p.in).filter((id) => id !== ''));
 
   if (mode === 'auto' || mode === 'fill') {
-    if (deck.commanders.length === 0) throw new HttpError(400, 'Pick a commander before building.');
-    const built = mode === 'auto' ? autoBuild(deck, ctx, options) : fillRest(deck, ctx, options);
-    const out: Deck = { ...built, id: deck.id, name: deck.name };
-    return { deck: out, seed, cards: cardLookup([...out.commanders, out.companion, ...out.main.map((e) => e.oracleId)]), heldBy: deckConflicts(out).cards };
+    if (deck.commanders.length === 0 && !constructed) throw new HttpError(400, 'Pick a commander before building.');
+    const report = mode === 'auto' ? autoBuildReport(deck, ctx, options) : fillRestReport(deck, ctx, options);
+    const out: Deck = { ...report.deck, id: deck.id, name: deck.name };
+    return {
+      deck: out, seed, cards: cardLookup([...out.commanders, out.companion, ...out.main.map((e) => e.oracleId)]), heldBy: deckConflicts(out).cards,
+      ...(constructed && report.notes.length > 0 ? { note: report.notes.join(' ') } : {}),
+    };
   }
   if (mode === 'add') {
     if (typeof o.role !== 'string' || !ADD_ONE_ROLES.includes(o.role as Role)) throw new HttpError(400, `options.role must be one of: ${ADD_ONE_ROLES.join(', ')}.`);

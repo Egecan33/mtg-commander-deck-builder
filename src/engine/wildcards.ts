@@ -67,7 +67,11 @@ export function overBudget(need: Wildcards, have: Wildcards): ArenaRarity[] {
   return RARITIES.filter((r) => need[r] > (have[r] ?? 0));
 }
 
-export interface CraftLine { oracleId: string; rarity: ArenaRarity; set: string | null; number: string | null }
+export interface CraftLine {
+  oracleId: string; rarity: ArenaRarity; set: string | null; number: string | null;
+  /** Copies to craft (a constructed deck, counted by copies); absent means one. */
+  copies?: number;
+}
 
 /** The deck's cards to craft, in deck order (commanders first): each with its rarity and the Arena printing to craft. */
 export function toCraft(deck: Deck, db: CardDb, owned: ReadonlySet<string>): CraftLine[] {
