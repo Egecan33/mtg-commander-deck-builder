@@ -393,6 +393,11 @@ export interface StatusResponse {
     brawl: number;
     /** Cards on MTG Arena and legal in Standard Brawl: 0 until the cards sync has run with Standard Brawl data. */
     standardBrawl: number;
+    /**
+     * Cards on Arena and legal (or restricted) in each 60-card constructed format. All zero on card
+     * data synced before those formats were added: run the card sync (`pnpm sync cards`).
+     */
+    constructed: Record<'standard' | 'alchemy' | 'pioneer' | 'historic' | 'timeless', number>;
   };
   /** ISO date of the last cards sync, null when never synced. */
   cardsSyncedAt: string | null;

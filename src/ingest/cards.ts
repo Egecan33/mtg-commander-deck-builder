@@ -1,5 +1,6 @@
 import path from 'node:path';
-import type { Card, CardFace, Color } from '@/engine/types';
+import type { Card, CardFace, Color, ConstructedFormat, FormatLegality } from '@/engine/types';
+import { constructedPlayable } from '@/engine/format';
 import { DATA_DIR, writeSyncState, type Db } from '@/server/db';
 import { createArenaIndex } from './arena-cards';
 import { downloadToFile, fetchBulk, readJsonLines, resolveBulk } from './http';
@@ -69,7 +70,23 @@ export function toCard(scryfall: any): Card | null {
     arenaPrinting: null,
     brawlLegality: brawlLegalityOf(scryfall),
     standardBrawlLegality: standardBrawlLegalityOf(scryfall),
+    legalities: constructedLegalitiesOf(scryfall),
   };
+}
+
+const CONSTRUCTED: readonly ConstructedFormat[] = ['standard', 'alchemy', 'pioneer', 'historic', 'timeless'];
+
+/**
+ * Scryfall's `legalities` for MTG Arena's 60-card constructed formats (Standard, Alchemy, Pioneer,
+ * Historic, Timeless): legal, banned or restricted as given, anything else not_legal.
+ */
+export function constructedLegalitiesOf(scryfall: any): Record<ConstructedFormat, FormatLegality> {
+  const out = {} as Record<ConstructedFormat, FormatLegality>;
+  for (const f of CONSTRUCTED) {
+    const v = scryfall?.legalities?.[f];
+    out[f] = v === 'legal' || v === 'banned' || v === 'restricted' ? v : 'not_legal';
+  }
+  return out;
 }
 
 /** Scryfall's `legalities.brawl` (Arena's 100-card Brawl); anything but legal or banned is not_legal. */
@@ -204,6 +221,7 @@ export async function syncCards(db: Db, log: Log): Promise<void> {
     brawlPlayable: kept.filter((k) => k.card.arenaRarity !== null && k.card.brawlLegality === 'legal').length,
     brawlOnly,
     standardBrawlPlayable: kept.filter((k) => k.card.arenaRarity !== null && k.card.standardBrawlLegality === 'legal').length,
+    constructedPlayable: Object.fromEntries(CONSTRUCTED.map((f) => [f, kept.filter((k) => constructedPlayable(k.card, f)).length])),
   };
   writeSyncState(db, 'cards', info);
   log(`cards finished ${JSON.stringify(info)}`);

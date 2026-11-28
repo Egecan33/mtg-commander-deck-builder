@@ -1,6 +1,8 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { StatusResponse, SyncStep } from '@/app/lib/api';
+import { CONSTRUCTED_FORMATS } from '@/engine/format';
+import type { ConstructedFormat } from '@/engine/types';
 import { DEFAULT_SETTINGS, getSettings } from './settings';
 import { ownedQuantities } from './collection';
 import { cacheSlot } from './state';
@@ -24,6 +26,7 @@ function countImages(size: string): number {
 const emptyCounts = (): StatusResponse['counts'] => ({
   cards: 0, legal: 0, banned: 0, gameChangers: 0, features: 0, tags: 0, combos: 0,
   images: { display: 0, grid: 0 }, collection: 0, decks: 0, brawl: 0, standardBrawl: 0,
+  constructed: { standard: 0, alchemy: 0, pioneer: 0, historic: 0, timeless: 0 },
 });
 
 function readCounts(): StatusResponse['counts'] {
@@ -44,11 +47,18 @@ function readCounts(): StatusResponse['counts'] {
         "coalesce(sum(json_extract(json, '$.arenaRarity') IS NOT NULL AND json_extract(json, '$.brawlLegality') = 'legal' " +
         "AND json_extract(json, '$.isMeldResult') = 0), 0) AS brawl, " +
         "coalesce(sum(json_extract(json, '$.arenaRarity') IS NOT NULL AND json_extract(json, '$.standardBrawlLegality') = 'legal' " +
-        "AND json_extract(json, '$.isMeldResult') = 0), 0) AS standardBrawl FROM cards",
+        "AND json_extract(json, '$.isMeldResult') = 0), 0) AS standardBrawl" +
+        // The 60-card constructed pools: on Arena and legal or restricted in the format.
+        CONSTRUCTED_FORMATS.map((f) =>
+          `, coalesce(sum(json_extract(json, '$.arenaRarity') IS NOT NULL AND json_extract(json, '$.legalities.${f}') IN ('legal', 'restricted') ` +
+          `AND json_extract(json, '$.isMeldResult') = 0), 0) AS ${f}`).join('') +
+        ' FROM cards',
     )
-    .get() as { cards: number; legal: number; banned: number; gameChangers: number; brawl: number; standardBrawl: number };
+    .get() as { cards: number; legal: number; banned: number; gameChangers: number; brawl: number; standardBrawl: number } & Record<ConstructedFormat, number>;
+  const { standard, alchemy, pioneer, historic, timeless, ...rest } = cards;
   slot.counts = {
-    ...cards,
+    ...rest,
+    constructed: { standard, alchemy, pioneer, historic, timeless },
     features: one('SELECT count(*) AS n FROM card_features'),
     tags: one('SELECT count(*) AS n FROM tags'),
     combos: one('SELECT count(*) AS n FROM combos'),

@@ -1,4 +1,4 @@
-import { formatLabel, formatOf, isBrawlFormat, isLegalIn, legalityViolation } from '../format';
+import { formatLabel, formatOf, isBrawlFormat, isConstructedFormat, isLegalIn, legalityViolation } from '../format';
 import type { Card, CardDb, Deck, Violation } from '../types';
 import { frontTypes, hasCreatureType, hasType } from './commander';
 import { deckCounts, deckSize, startingDeck } from './copies';
@@ -96,6 +96,9 @@ export function companionViolation(deck: Deck, db: CardDb): Violation | null {
   const fail = (message: string, extra: string[] = []): Violation => ({ code: 'companion', message, oracleIds: [id, ...extra] });
 
   // Arena publishes "Brawl decks do not have a sideboard", where a companion would wait.
+  if (isConstructedFormat(formatOf(db))) {
+    return fail(`${card.name} cannot be the companion: companions (and sideboards) are not supported for ${formatLabel(formatOf(db))} decks in this version. Remove it, or put it in the deck itself.`);
+  }
   if (isBrawlFormat(formatOf(db))) return fail(`${card.name} cannot be a companion: ${formatLabel(formatOf(db))} decks have no sideboard.`);
   if (!card.isMeldResult && !isLegalIn(card, db)) return legalityViolation(card, db);
   const rule = RULES[card.frontName];

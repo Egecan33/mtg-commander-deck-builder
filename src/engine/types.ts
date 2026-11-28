@@ -1,10 +1,16 @@
 export type Color = 'W' | 'U' | 'B' | 'R' | 'G';
 export type Bracket = 1 | 2 | 3 | 4 | 5;
+/** MTG Arena's 60-card constructed formats: no commander, up to four copies of a card. */
+export type ConstructedFormat = 'standard' | 'alchemy' | 'pioneer' | 'historic' | 'timeless';
+/** The formats a deck of an MTG Arena collection can be in (`Deck.arenaFormat`). */
+export type ArenaFormat = 'brawl' | 'standardbrawl' | ConstructedFormat;
+/** Scryfall's word on a card in one format. */
+export type FormatLegality = 'legal' | 'banned' | 'restricted' | 'not_legal';
 /**
- * Which rules a deck is checked and built under: paper Commander, MTG Arena's 100-card Brawl, or
- * MTG Arena's 60-card Standard Brawl.
+ * Which rules a deck is checked and built under: paper Commander, MTG Arena's 100-card Brawl,
+ * MTG Arena's 60-card Standard Brawl, or one of MTG Arena's 60-card constructed formats.
  */
-export type Format = 'commander' | 'brawl' | 'standardbrawl';
+export type Format = 'commander' | ArenaFormat;
 /** The rarities MTG Arena has wildcards for. */
 export type ArenaRarity = 'common' | 'uncommon' | 'rare' | 'mythic';
 /** Wildcards per rarity: what the player has, or what a deck needs. */
@@ -50,6 +56,11 @@ export interface Card {
   brawlLegality?: 'legal' | 'banned' | 'not_legal';
   /** Scryfall's `legalities.standardbrawl` (MTG Arena's 60-card Standard Brawl). Absent on older data (read as 'not_legal'). */
   standardBrawlLegality?: 'legal' | 'banned' | 'not_legal';
+  /**
+   * Scryfall's `legalities` for MTG Arena's 60-card constructed formats. Absent on card data synced
+   * before those formats were added (every format then reads as 'not_legal'; run the card sync).
+   */
+  legalities?: Partial<Record<ConstructedFormat, FormatLegality>>;
 }
 
 export type Role =
@@ -119,10 +130,17 @@ export interface Deck {
    */
   collectionId?: string;
   /**
-   * The rules an MTG Arena deck is checked under: 100-card Brawl or 60-card Standard Brawl. Missing
-   * means 'brawl'. Ignored for decks of other collections (they are Commander decks).
+   * The rules an MTG Arena deck is checked under: 100-card Brawl, 60-card Standard Brawl, or a
+   * 60-card constructed format (Standard, Alchemy, Pioneer, Historic, Timeless). Missing means
+   * 'brawl'. Ignored for decks of other collections (they are Commander decks).
    */
-  arenaFormat?: 'brawl' | 'standardbrawl';
+  arenaFormat?: ArenaFormat;
+  /**
+   * The colours a constructed deck (no commander) is built in. Absent or null: read off the cards
+   * in the deck. Not a rule (a constructed deck may hold any colour); it is what builds, the card
+   * browser and the mana maths take as "the deck's colours". Ignored where a commander sets them.
+   */
+  colors?: Color[] | null;
   /** Sizes the user set for theme and functional packages (`theme:<axis>`, `fn:<id>` -> 8..40); core pins live in roleTargets. */
   packageTargets?: Record<string, number> | null;
 }
@@ -221,6 +239,12 @@ export interface BuildOptions {
    * says what is owned. Null or absent: no cap.
    */
   wildcards?: Wildcards | null;
+  /**
+   * Copies owned per card (oracle id -> count). With `ownedOnly`, a build never uses more copies of
+   * a card than this holds (basic lands are free); with `wildcards`, every copy past it costs one.
+   * Absent: an owned card counts as owned in any number (the singleton formats never ask for two).
+   */
+  ownedQty?: ReadonlyMap<string, number> | null;
 }
 export interface SwapProposal {
   /** The card to cut; '' when the proposal is a plain add (the deck is under 100 cards). */

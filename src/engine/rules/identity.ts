@@ -1,4 +1,4 @@
-import { isLegalIn, legalityViolation } from '../format';
+import { constructedColors, formatOf, isConstructedFormat, isLegalIn, legalityViolation } from '../format';
 import type { Card, CardDb, Color, Deck, Violation } from '../types';
 import { hasCreatureType, hasSubtype, hasType } from './commander';
 import { commanderCards, isBasicLand } from './copies';
@@ -78,6 +78,9 @@ export function needsColorChoice(commanders: Card[]): boolean {
  * sorceries, which `cardFitsDeck` handles.
  */
 export function allowedIdentity(deck: Deck, db: CardDb): Set<Color> {
+  // A constructed deck has no commander: its colours are the ones it is built in (`Deck.colors`,
+  // else the colours of its cards). They guide builds and the mana maths; no rule enforces them.
+  if (isConstructedFormat(formatOf(db))) return new Set(constructedColors(deck, db).colors);
   const commanders = commanderCards(deck, db);
   const set = new Set<Color>();
   for (const c of commanders) for (const color of c.colorIdentity) set.add(color);
@@ -101,6 +104,8 @@ export function cardFitsDeck(card: Card, deck: Deck, db: CardDb): Violation | nu
   }
   // In Brawl: on Arena and legal in Brawl (`not-on-arena` / `banned`); else the Commander banned list.
   if (!isLegalIn(card, db)) return legalityViolation(card, db);
+  // The 60-card constructed formats have no colour identity rule.
+  if (isConstructedFormat(formatOf(db))) return null;
   if (commanderCards(deck, db).length === 0) return null;
 
   const allowed = allowedIdentity(deck, db);

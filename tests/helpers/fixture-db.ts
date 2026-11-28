@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { createCardDb } from '@/engine/carddb';
 import { computeFeatures } from '@/engine/features';
 import { formatCardDb } from '@/engine/format';
-import type { Card, CardDb, CardFeatures, Combo } from '@/engine/types';
+import type { Card, CardDb, CardFeatures, Combo, ConstructedFormat } from '@/engine/types';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
@@ -63,6 +63,18 @@ export function card(name: string): Card {
 /** Raw text of tests/fixtures/decks/<name>.txt. */
 export function deckText(name: 'precon' | 'upgraded' | 'cedh'): string {
   return readFileSync(`${FIXTURES}decks/${name}.txt`, 'utf8');
+}
+
+const constructed = new Map<ConstructedFormat, FixtureDb>();
+
+/** The fixture as a database of one of MTG Arena's 60-card constructed formats (Standard, Pioneer, ...). */
+export function constructedFixtureDb(format: ConstructedFormat): FixtureDb {
+  let db = constructed.get(format);
+  if (!db) {
+    const { cards } = JSON.parse(readFileSync(FIXTURES + 'cards.json', 'utf8')) as { cards: Card[] };
+    constructed.set(format, (db = formatCardDb(fixtureDb(), cards, format)));
+  }
+  return db;
 }
 
 let standard: FixtureDb | null = null;

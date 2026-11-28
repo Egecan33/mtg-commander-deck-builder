@@ -144,4 +144,10 @@ describe('toCard Standard Brawl legality', () => {
     expect(toCard(oracle({ legalities: { commander: 'legal', standardbrawl: 'not_legal' } }))?.standardBrawlLegality).toBe('not_legal');
     expect(toCard(oracle())?.standardBrawlLegality).toBe('not_legal');
   });
+
+  it("stores Scryfall's legalities for the 60-card constructed formats", () => {
+    const c = toCard(oracle({ legalities: { commander: 'legal', standard: 'legal', pioneer: 'banned', timeless: 'restricted', historic: 'suspended' } }));
+    expect(c?.legalities).toEqual({ standard: 'legal', alchemy: 'not_legal', pioneer: 'banned', historic: 'not_legal', timeless: 'restricted' });
+    expect(toCard(oracle())?.legalities).toEqual({ standard: 'not_legal', alchemy: 'not_legal', pioneer: 'not_legal', historic: 'not_legal', timeless: 'not_legal' });
+  });
 });

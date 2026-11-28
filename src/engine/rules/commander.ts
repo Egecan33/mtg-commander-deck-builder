@@ -1,5 +1,5 @@
 import { normalizeName } from '../carddb';
-import { isBrawlFormat } from '../format';
+import { isBrawlFormat, isConstructedFormat } from '../format';
 import type { Card, Format } from '../types';
 
 /** Hardcoded per rules.md §4.1: the one planeswalker that is a creature card outside the battlefield. */
@@ -66,6 +66,7 @@ export function isCommanderEligible(card: Card): boolean {
  * Commander follows `isCommanderEligible`.
  */
 export function canLead(card: Card, format: Format): boolean {
+  if (isConstructedFormat(format)) return false; // the 60-card constructed formats have no commander
   if (!isBrawlFormat(format)) return isCommanderEligible(card);
   if (card.isMeldResult) return false;
   const { types } = frontTypes(card);

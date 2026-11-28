@@ -1,3 +1,4 @@
+import { formatCopyLimit, formatOf } from '../format';
 import type { Card, CardDb, Deck } from '../types';
 import { hasType } from './commander';
 
@@ -20,6 +21,15 @@ export function copyLimit(card: Card): number {
     if (Number.isFinite(n) && n > 0) return n;
   }
   return 1;
+}
+
+/**
+ * How many copies a deck of the database's format may hold: `copyLimit` in Commander and Brawl; in
+ * a 60-card constructed format four, one of a restricted card, any number of a basic land or an
+ * "any number of cards named" card.
+ */
+export function copyLimitIn(card: Card, db: CardDb): number {
+  return formatCopyLimit(card, formatOf(db), copyLimit(card));
 }
 
 /** Entry quantity as a non-negative integer; junk counts as 0. */
