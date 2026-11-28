@@ -1,4 +1,4 @@
-import { bracketOf, deckSizeFor, formatOf, packageMinimum } from './format';
+import { bracketOf, deckSizeFor, formatOf, isConstructedFormat, isSixtyFormat, libraryShareOf, packageMinimum } from './format';
 import { landTarget } from './mana';
 import { allowedIdentity, commanderCards, hasType } from './rules';
 import { deckCards, isLandCard, summarizeDeck, unfocusedThemeWeights } from './summary';
@@ -54,7 +54,7 @@ const STD_LAND_PER_MV = 0.8;
 const STD_LAND_PER_CHEAP = 0.28 * (59 / 99);
 const STD_LAND_BAND: Band = [22, 26];
 const STD_LAND_USER: Band = [16, 30];
-const STD_ROLE_SHARE = 59 / 99;
+
 const STD_REMOVAL = 1.2;
 const STD_PROTECTION = 0.8;
 const STD_NOTES = {
@@ -64,6 +64,26 @@ const STD_NOTES = {
   wipe: 'Board wipes: at most one; a 1v1 game rarely needs more.',
   protection: 'Protection counts 0.8 times: there is one opponent to protect against.',
   bracket: 'Standard Brawl has no brackets or Game Changer limits.',
+} as const;
+
+/**
+ * The 60-card constructed formats (Standard, Alchemy, Pioneer, Historic, Timeless): no commander,
+ * 20 life, one opponent, four copies of a card. Designer's calls: the Standard Brawl land formula
+ * (it has no commander term) and its role scaling, over all 60 cards; then the roles a constructed
+ * deck does not owe are freed (their bands start at 0), card draw is owed at 4, board wipes are 0-2
+ * and the curve sits lower than a singleton deck's.
+ */
+const CON_FREE_ROLES: readonly Role[] = ['ramp', 'protection', 'tutor', 'recursion', 'graveyard-hate'];
+const CON_DRAW_LO = 4;
+const CON_WIPES: Band = [0, 2];
+const CON_AVG_MV: Band = [1.8, 3.0];
+const CON_NOTES = {
+  lands: 'A 60-card deck needs to hit its land drops on curve; there is no commander to fall back on.',
+  roles: 'Role counts are the 99-card ones scaled to 60 cards and counted by copies.',
+  free: 'Ramp, protection, tutors, recursion and graveyard hate are optional in a 60-card deck: none is owed.',
+  removal: 'Single-target removal counts 1.2 times: answers matter more against one opponent.',
+  wipe: 'Board wipes: up to two in the main deck.',
+  bracket: 'Constructed formats have no brackets or Game Changer limits.',
 } as const;
 
 /** `roles` moves a band, `hi` only raises its top (more of the role is welcome, none is owed). */
@@ -223,7 +243,7 @@ export interface TargetPlan {
   lands: { target: number; reason: string; source: 'plan' | 'bracket' | 'pinned' };
   /** A stax plan: its wipe band is kept whole. */
   stax: boolean;
-  /** Standard Brawl: 60 cards, its own land formula, wipes 0-1 kept whole. */
+  /** A 60-card format (Standard Brawl or constructed): its own land formula, its wipe band kept whole. */
   std: boolean;
   /** The fewest cards a package holds in this deck's format (`packageMinimum`): 8, or 5 in Standard Brawl. */
   packageMin: number;
@@ -270,13 +290,17 @@ function coreBand(targets: Targets, id: CorePackageId, keep: boolean, min: numbe
  * builder and the Packages tab all read this one set of numbers.
  */
 export function targetPlan(deck: Deck, ctx: EngineContext, summary: DeckSummary): TargetPlan {
-  const std = formatOf(ctx.db) === 'standardbrawl';
+  const format = formatOf(ctx.db);
+  const std = isSixtyFormat(format);
+  const con = isConstructedFormat(format);
+  const share = libraryShareOf(format);
   const size = deckSizeFor(ctx.db);
   const packageMin = packageMinFor(ctx.db);
   const i = bracketIndex(bracketOf(deck, ctx.db));
   const bracket = (i + 1) as Bracket;
-  const commanders = commanderCards(deck, ctx.db);
-  const blue = commanders.length > 0 && allowedIdentity(deck, ctx.db).has('U');
+  // A constructed deck has no commander (one set by mistake is a rule violation, not a plan).
+  const commanders = con ? [] : commanderCards(deck, ctx.db);
+  const blue = (con || commanders.length > 0) && allowedIdentity(deck, ctx.db).has('U');
 
   const roles: Partial<Record<Role, RoleBand>> = {};
   for (const [role, bands] of Object.entries(ROLE_BANDS) as [Role, PerBracket<Band>][]) {
@@ -315,7 +339,7 @@ export function targetPlan(deck: Deck, ctx: EngineContext, summary: DeckSummary)
   const archetypes = deckArchetypes(weights);
   for (const key of archetypes) {
     const d = ARCHETYPE[key];
-    if (std) lands += (d.lands ?? 0) * STD_ROLE_SHARE;
+    if (std) lands += (d.lands ?? 0) * share;
     else if (!onPlan) lands += d.lands ?? 0;
     for (const [role, shift] of Object.entries(d.roles ?? {}) as [Role, number][]) {
       const band = roles[role];
@@ -388,13 +412,23 @@ export function targetPlan(deck: Deck, ctx: EngineContext, summary: DeckSummary)
     // then the one-on-one shifts; each move is reported at the size it has after the scaling.
     const k = (role: Role) => (role === 'spot-removal' ? STD_REMOVAL : role === 'protection' ? STD_PROTECTION : 1);
     for (const [role, band] of Object.entries(roles) as [Role, RoleBand][]) {
-      band.lo = Math.round(band.lo * STD_ROLE_SHARE * k(role));
-      band.hi = Math.max(band.lo, Math.round(band.hi * STD_ROLE_SHARE * k(role)));
+      band.lo = Math.round(band.lo * share * k(role));
+      band.hi = Math.max(band.lo, Math.round(band.hi * share * k(role)));
     }
-    roles.wipe = { lo: 0, hi: 1 };
-    for (const m of moves) m.delta = Math.round(m.delta * STD_ROLE_SHARE * k(m.role));
+    roles.wipe = con ? { lo: CON_WIPES[0], hi: CON_WIPES[1] } : { lo: 0, hi: 1 };
+    for (const m of moves) m.delta = Math.round(m.delta * share * k(m.role));
+    if (con) {
+      // What a 60-card deck does not owe starts at 0; the plan's moves on those roles go with it.
+      for (const role of CON_FREE_ROLES) { const b = roles[role]; if (b) b.lo = 0; }
+      if (roles.draw) { roles.draw.lo = Math.min(roles.draw.lo, CON_DRAW_LO); roles.draw.hi = Math.max(roles.draw.hi, roles.draw.lo + 4); }
+      if (roles['win-condition']) roles['win-condition'].hi = Math.max(roles['win-condition'].hi, 8); // four-ofs of a finisher are a plan, not a surplus
+      avgMv.lo = CON_AVG_MV[0];
+      avgMv.hi = Math.min(avgMv.hi, CON_AVG_MV[1]);
+      for (let n = moves.length - 1; n >= 0; n--) if (CON_FREE_ROLES.includes(moves[n].role)) moves.splice(n, 1);
+    }
     for (let n = moves.length - 1; n >= 0; n--) if (moves[n].delta === 0 || moves[n].role === 'wipe') moves.splice(n, 1);
-    notes.push(STD_NOTES.lands, STD_NOTES.roles, STD_NOTES.removal, STD_NOTES.wipe, STD_NOTES.protection, STD_NOTES.bracket);
+    if (con) notes.push(CON_NOTES.lands, CON_NOTES.roles, CON_NOTES.free, CON_NOTES.removal, CON_NOTES.wipe, CON_NOTES.bracket);
+    else notes.push(STD_NOTES.lands, STD_NOTES.roles, STD_NOTES.removal, STD_NOTES.wipe, STD_NOTES.protection, STD_NOTES.bracket);
   }
   let userLands = false;
 
@@ -404,7 +438,8 @@ export function targetPlan(deck: Deck, ctx: EngineContext, summary: DeckSummary)
   if (std) {
     const n = clamp(Math.round(lands), STD_LAND_BAND[0], STD_LAND_BAND[1]);
     source = 'plan';
-    reason = `${n} lands for an average mana value of ${r1(mv)} (22 + 0.8 per mana value, less ${r1(STD_LAND_PER_CHEAP * cheap)} for cheap ramp, held to 22–26): ${STD_NOTES.lands[0].toLowerCase()}${STD_NOTES.lands.slice(1)}`;
+    const why = con ? CON_NOTES.lands : STD_NOTES.lands;
+    reason = `${n} lands for an average mana value of ${r1(mv)} (22 + 0.8 per mana value, less ${r1(STD_LAND_PER_CHEAP * cheap)} for cheap ramp, held to 22–26): ${why[0].toLowerCase()}${why.slice(1)}`;
   } else if (onPlan) {
     let ramp2 = 0;
     let cantrips = 0;
@@ -448,14 +483,15 @@ export function targetPlan(deck: Deck, ctx: EngineContext, summary: DeckSummary)
   const finalLands = Math.min(landHi, Math.max(landLo, Math.round(lands)));
   const targets: Targets = {
     lands: finalLands, roles, avgMv,
-    themeCards: std ? Math.round(THEME_CARDS[i] * STD_ROLE_SHARE) : THEME_CARDS[i],
-    taplandCap: std ? Math.ceil(TAPLAND_CAP[i] * STD_ROLE_SHARE) : TAPLAND_CAP[i],
+    themeCards: std ? Math.round(THEME_CARDS[i] * share) : THEME_CARDS[i],
+    taplandCap: std ? Math.ceil(TAPLAND_CAP[i] * share) : TAPLAND_CAP[i],
     ...(std ? { notes } : {}),
   };
   // The core packages: at least the format's minimum each (owner's rules 2-3; 5 in Standard Brawl),
   // from the bands above, pins included. Standard Brawl keeps its 0-1 wipes whole, as stax does its band.
   const keep = stax || std;
-  const core = (id: CorePackageId) => coreBand(targets, id, keep, packageMin);
+  // A constructed deck owes no ramp or protection package: those two have no minimum there.
+  const core = (id: CorePackageId) => coreBand(targets, id, keep, con ? (id === 'ramp' || id === 'protection' ? 0 : Math.min(packageMin, CON_DRAW_LO)) : packageMin);
   targets.packages = { ramp: core('ramp'), draw: core('draw'), removal: core('removal'), protection: core('protection'), wipes: wipeSlot(roles.wipe, keep) };
   return { targets, moves, lands: { target: finalLands, reason, source }, stax, std, packageMin };
 }

@@ -1,6 +1,6 @@
 import { analyzeBracket } from '../brackets';
 import { axisLabel } from '../features';
-import { bracketOf, deckSizeFor, formatOf, spreadWeights } from '../format';
+import { bracketOf, deckSizeFor, formatLabel, formatOf, isConstructedFormat, isSixtyFormat, libraryShareOf, spreadWeights } from '../format';
 import { cardSourceNeeds, pAtLeast } from '../mana';
 import { allowedIdentity, commanderCards, deckSize, hasType, isBasicLand, rulebreakersOf, validateDeck } from '../rules';
 import { deckNetwork } from '../network';
@@ -24,8 +24,15 @@ export type RatingKey = keyof typeof RATING_WEIGHTS;
  * and its weight spread over the other parts in proportion (whole numbers, still summing to 100).
  */
 export function ratingWeights(format: Format): Record<RatingKey, number> {
-  return format === 'standardbrawl' ? spreadWeights<RatingKey>(RATING_WEIGHTS, 'bracket') : { ...RATING_WEIGHTS };
+  return isSixtyFormat(format) ? spreadWeights<RatingKey>(RATING_WEIGHTS, 'bracket') : { ...RATING_WEIGHTS };
 }
+/** Said on a constructed deck's rating: what stands in for the parts a commander deck has. */
+export const constructedRatingNotes = (format: Format): string[] => [
+  `Bracket fit does not apply to ${formatLabel(format)}; its points are spread over the other parts.`,
+  'Consistency rewards playsets: three or four copies of the cards the deck is built on.',
+  'Card quality reads Commander play rates (EDHREC rank): there is no constructed play-rate data in this version.',
+  'Rated as a best-of-one main deck: sideboards and companions are not supported yet.',
+];
 /** Said on a Standard Brawl rating in place of the Bracket fit part. */
 export const STANDARD_BRAWL_RATING_NOTE = 'Bracket fit does not apply to Standard Brawl; its points are spread over the other parts.';
 /**
@@ -169,7 +176,8 @@ interface Facts {
   /** `filled` times the share of a 100-card deck's counts this format's deck holds (59/99 in Standard Brawl): scales the counts below. */
   countScale: number;
   size: number;           // cards in a finished deck
-  std: boolean;           // Standard Brawl: one-on-one, no brackets
+  std: boolean;           // a 60-card format (Standard Brawl or constructed): one-on-one, no brackets
+  con: boolean;           // a 60-card constructed format: no commander, up to four copies of a card
   tag: string;            // 'Bracket 3', or 'Standard Brawl'
   at: string;             // 'at Bracket 3', or 'in Standard Brawl'
   bi: number;             // bracket index 0..4
@@ -270,7 +278,8 @@ function manaPart(f: Facts): Part {
     isLandCard(c.features) && !isBasicLand(c.card)
     && (c.features.roles.some((r) => r !== 'land') || Object.values(c.features.axes).some((a) => finite(a?.e) >= AXIS_MEMBER || finite(a?.p) >= AXIS_MEMBER));
   const utilityWant = Math.max(1, Math.round(5 * f.countScale));
-  let utility = clamp01(f.count(isUtility) / utilityWant);
+  // A constructed mana base is asked for colours and untapped lands, not for utility lands.
+  let utility = f.con ? 1 : clamp01(f.count(isUtility) / utilityWant);
   const deckColors = COLORS.filter((c) => cards.some((x) => finite(x.features.pips[c]) > 0));
   const colourless = f.count((c) => isLandCard(c.features) && COLORS.every((k) => finite(c.features.sources[k]) <= 0));
   if (deckColors.length >= 3 && s.landCount > 0 && colourless / s.landCount > 0.15) {
@@ -394,13 +403,15 @@ function synergyPart(f: Facts): Part {
   if (inferred && density > INFERRED_THEME_CAP) {
     density = INFERRED_THEME_CAP;
     issues.push({
-      text: `The commander names no theme this engine recognises, so the deck is rated against its own largest one (${axisLabel(primary)}). Set the theme weights to confirm it.`,
+      text: f.con
+        ? `No theme is set, so the deck is rated against its own largest one (${axisLabel(primary)}). Set the theme weights to confirm it.`
+        : `The commander names no theme this engine recognises, so the deck is rated against its own largest one (${axisLabel(primary)}). Set the theme weights to confirm it.`,
       filter: { axis: primary }, actionable: false, loss: SYNERGY_THEME_SHARE * 0.6 * (1 - INFERRED_THEME_CAP),
     });
   }
   if (onTheme < want) {
     issues.push({
-      text: `Add ${want - onTheme} more on-theme cards (${label}): ${onTheme} of the deck's spells work with the commander, want ${want} or more.`,
+      text: `Add ${want - onTheme} more on-theme cards (${label}): ${onTheme} of the deck's spells ${f.con ? 'are on theme' : 'work with the commander'}, want ${want} or more.`,
       filter: { axis: primary }, actionable: true, loss: SYNERGY_THEME_SHARE * 0.6 * (1 - density),
     });
   }
@@ -601,7 +612,8 @@ function curvePart(f: Facts): Part {
   const oneDropCost = oneDrop?.cost ?? 0;
 
   // Karsten's curve model is a casual goldfish (§2.4): it shapes B1-3 only.
-  if (f.bracket >= 4) return { value: Math.max(0, 0.7 * mvScore + 0.3 * earlyScore - oneDropCost), issues };
+  // A constructed deck has no commander to shape the curve around: mana value and early plays only.
+  if (f.bracket >= 4 || f.con) return { value: Math.max(0, 0.7 * mvScore + 0.3 * earlyScore - oneDropCost), issues };
 
   // Shape: distance to Karsten's curve for the commander's mana value, softened so that the
   // model's empty slot at the commander's own cost is a nudge, not a demand.
@@ -682,13 +694,15 @@ function interactionPart(f: Facts): Part {
     const a = answers(c);
     for (const k of Object.keys(tally) as (keyof typeof tally)[]) if (a[k]) tally[k] += c.qty;
   }
-  const kinds: { label: string; n: number; role: Role }[] = [
+  const allKinds: { label: string; n: number; role: Role }[] = [
     { label: 'creatures', n: tally.creature, role: 'spot-removal' },
     { label: 'artifacts', n: tally.artifact, role: 'spot-removal' },
     { label: 'enchantments', n: tally.enchantment, role: 'spot-removal' },
     { label: 'graveyards', n: s.roleCounts['graveyard-hate'] ?? 0, role: 'graveyard-hate' },
     { label: 'spells on the stack or planeswalkers', n: tally.stack, role: 'spot-removal' },
   ];
+  // Graveyard hate is a sideboard card in a 60-card format: a main deck is not asked for it.
+  const kinds = f.con ? allKinds.filter((k) => k.role !== 'graveyard-hate') : allKinds;
   const covered = kinds.filter((k) => k.n >= need).length;
   for (const k of kinds) {
     if (k.n >= need) continue;
@@ -720,8 +734,11 @@ function winconsPart(f: Facts): Part {
   const owed = (f.fullTargets.roles['win-condition']?.lo ?? 0) >= 1;
   const cards = need?.count ?? 0;
   const combos = f.report.combos.included.length;
-  const threats = f.count((c) => /\bCreature\b/.test(c.card.frontTypeLine) && Number(c.card.power) >= THREAT_POWER);
-  const n = cards + Math.min(3, combos) + Math.min(Math.floor(b.lo / 2), Math.floor(threats / THREATS_PER_WINCON));
+  // 60-card games are won by creatures: there a power of 3 is a threat, four copies count as one
+  // win condition, and they can fill the whole band.
+  const threats = f.count((c) => /\bCreature\b/.test(c.card.frontTypeLine) && Number(c.card.power) >= (f.con ? CON_THREAT_POWER : THREAT_POWER));
+  const n = cards + Math.min(3, combos)
+    + (f.con ? Math.min(b.lo, Math.floor(threats / CON_THREATS_PER_WINCON)) : Math.min(Math.floor(b.lo / 2), Math.floor(threats / THREATS_PER_WINCON)));
   const want = b.lo === b.hi ? `${b.lo}` : `${b.lo}-${b.hi}`;
   if (n === 0 && owed) {
     issues.push({
@@ -758,7 +775,62 @@ function winconsPart(f: Facts): Part {
   return { value: 0.6 * countScore + 0.4 * speedFit, issues };
 }
 
+/** Constructed: nonland copies held as three- or four-ofs, as a share, from which the playset term is full. */
+const PLAYSET_SHARE_FULL = 0.6;
+const CON_THREAT_POWER = 3;
+const CON_THREATS_PER_WINCON = 4;
+
+/**
+ * Consistency of a 60-card constructed deck: keepable opening hands (35%), three lands by turn
+ * three (25%), a play by turn two (20%), and playsets (20%): the share of its spells held as three
+ * or four copies, since drawing the same best cards every game is what four-ofs are for.
+ */
+function constructedConsistency(f: Facts): Part {
+  const { summary: s } = f;
+  const issues: Issue[] = [];
+  const library = Math.max(0, s.cardCount);
+  if (library === 0) return { value: 0, issues };
+  const sum = (pred: (c: DeckCard) => boolean) => f.cards.reduce((n, c) => n + (pred(c) ? c.qty : 0), 0);
+  const landish = Math.round(f.cards.reduce((n, c) => n + finite(c.features.landWeight) * c.qty, 0));
+  const hand = Math.min(7, library);
+  const once = pAtLeast(library, landish, hand, 2) - pAtLeast(library, landish, hand, 5);
+  const keepable = clamp01(1 - (1 - once) ** 2); // one mulligan
+  const tooMany = landish / library > 0.47;
+  if (keepable < 0.9) {
+    issues.push({
+      text: `Opening hands hold 2-4 lands only ${pct(keepable)} of the time, even with one mulligan.`,
+      filter: tooMany ? null : { land: true }, actionable: !tooMany, loss: 0.35 * (1 - keepable),
+    });
+  }
+  const full = s.cardCount >= 0.6 * f.size;
+  const drops = pAtLeast(library, landish, Math.min(library, 9), 3);
+  const dropScore = clamp01(drops / 0.8);
+  if (full && drops < 0.75) {
+    issues.push({ text: `${pct(drops)} chance of 3 lands by turn 3; more lands would steady it.`, filter: { land: true }, actionable: true, loss: 0.25 * (1 - dropScore) });
+  }
+  const cheap = sum((c) => nonland(c) && c.card.cmc <= 2);
+  const early = pAtLeast(library, cheap, Math.min(library, 8), 1);
+  if (early < 0.85) {
+    issues.push({
+      text: `Only ${pct(early)} of games have a play by turn 2 (${plural(cheap, 'spell')} at mana value 2 or less).`,
+      filter: { maxMv: 2 }, actionable: true, loss: 0.2 * (1 - early),
+    });
+  }
+  const spells = sum(nonland);
+  const inSets = sum((c) => nonland(c) && c.qty >= 3);
+  const share = spells > 0 ? inSets / spells : 0;
+  const playsets = clamp01(share / PLAYSET_SHARE_FULL);
+  if (playsets < 1 && spells > 0) {
+    issues.push({
+      text: `Only ${pct(share)} of the spells are three- or four-ofs; ${pct(PLAYSET_SHARE_FULL)} or more makes the deck play the same way every game. Run more copies of its best cards.`,
+      filter: null, actionable: false, loss: 0.2 * (1 - playsets),
+    });
+  }
+  return { value: 0.35 * keepable + 0.25 * dropScore + 0.2 * early + 0.2 * playsets, issues };
+}
+
 function consistencyPart(f: Facts): Part {
+  if (f.con) return constructedConsistency(f);
   const { summary: s } = f;
   const issues: Issue[] = [];
   const library = Math.max(0, s.cardCount - f.deck.commanders.length);
@@ -854,6 +926,11 @@ const EMPTY_REASON: Record<RatingKey, string> = {
   bracket: 'Nothing to check against the bracket yet: add cards to the deck.',
 };
 
+const CON_EMPTY_REASON: Partial<Record<RatingKey, string>> = {
+  synergy: "Nothing on theme yet: synergy is rated on cards that work with the deck's theme.",
+  consistency: 'No cards yet: consistency is rated on the library.',
+};
+
 /** Sub-scores that count cards: what the mana cannot cast is discounted from them (see `UNCASTABLE_COST`). */
 const CAST_DEPENDENT: ReadonlySet<RatingKey> = new Set(['roles', 'synergy', 'curve', 'interaction', 'wincons', 'consistency']);
 
@@ -884,7 +961,8 @@ export function rateDeck(deck: Deck, ctx: EngineContext, reuse: { scorer?: Score
   const { cards } = deckCards(deck, db);
   const format = formatOf(db);
   const size = deckSizeFor(db);
-  const std = format === 'standardbrawl';
+  const std = isSixtyFormat(format);
+  const con = isConstructedFormat(format);
   const bracket = Math.min(5, Math.max(1, Math.round(Number(bracketOf(deck, db)) || 3))) as Bracket;
   const plan = targetPlan(deck, ctx, summary);
   const fullTargets = plan.targets;
@@ -892,17 +970,17 @@ export function rateDeck(deck: Deck, ctx: EngineContext, reuse: { scorer?: Score
   // two-land slack is the 100-card formats'.
   const landSlack = plan.lands.source === 'plan' && !std ? LAND_PLAN_SLACK : 1;
   const filled = Math.min(1, Math.max(0, summary.cardCount) / size);
-  const commanderIds = new Set(deck.commanders);
+  const commanderIds = new Set(con ? [] : deck.commanders);
   const colours = allowedIdentity(deck, db).size;
   const offIdentity = new Set(violations.filter((v) => v.code === 'identity').flatMap((v) => v.oracleIds));
   let scorer: Scorer | null = reuse.scorer ?? null;
   let network: DeckNetwork | null = null;
   const covered = new Map<string, Role[]>();
   const facts: Facts = {
-    deck, ctx, cards, summary, bracket, fullTargets, landSlack, filled, commanderIds, colours, offIdentity, size, std,
-    countScale: filled * (std ? (size - 1) / 99 : 1),
-    tag: std ? 'Standard Brawl' : `Bracket ${bracket}`,
-    at: std ? 'in Standard Brawl' : `at Bracket ${bracket}`,
+    deck, ctx, cards, summary, bracket, fullTargets, landSlack, filled, commanderIds, colours, offIdentity, size, std, con,
+    countScale: filled * libraryShareOf(format),
+    tag: std ? formatLabel(format) : `Bracket ${bracket}`,
+    at: std ? `in ${formatLabel(format)}` : `at Bracket ${bracket}`,
     bi: bracket - 1,
     targets: scaleTargets(fullTargets, summary.cardCount, size),
     needs: new Map(roleNeeds(deck, ctx, { summary, targets: fullTargets, scaled: true }).map((n) => [n.role, n])),
@@ -933,7 +1011,7 @@ export function rateDeck(deck: Deck, ctx: EngineContext, reuse: { scorer?: Score
       .map(({ text, filter, actionable }) => ({ text, filter, actionable }));
     const value = clamp01(part.value) * (CAST_DEPENDENT.has(key) ? uncastable : 1) * filled;
     // A sub-score of 0 always says why (AGENTS rule 4); with nothing to swap yet it is advice.
-    if (Math.round(clamp01(value) * 1000) === 0 && fixes.length === 0) fixes.push({ text: EMPTY_REASON[key], filter: null, actionable: false });
+    if (Math.round(clamp01(value) * 1000) === 0 && fixes.length === 0) fixes.push({ text: (con ? CON_EMPTY_REASON[key] : undefined) ?? EMPTY_REASON[key], filter: null, actionable: false });
     return { key, label: LABELS[key], weight: weights[key], value: Math.round(clamp01(value) * 1000) / 1000, fixes };
   });
 
@@ -943,8 +1021,9 @@ export function rateDeck(deck: Deck, ctx: EngineContext, reuse: { scorer?: Score
   return {
     rating: ratingCapped(deck, violations, size) ? Math.min(ILLEGAL_CAP, raw) : raw,
     legal,
-    complete: noMaxSize ? summary.cardCount >= size : summary.cardCount === size,
+    // Sixty is a minimum in the constructed formats: a larger deck is complete too.
+    complete: noMaxSize || con ? summary.cardCount >= size : summary.cardCount === size,
     subscores, violations,
-    ...(std ? { notes: [STANDARD_BRAWL_RATING_NOTE] } : {}),
+    ...(con ? { notes: constructedRatingNotes(format) } : std ? { notes: [STANDARD_BRAWL_RATING_NOTE] } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import { bracketGate } from '../brackets';
-import { bracketOf, deckSizeFor, formatOf, spreadWeights } from '../format';
+import { bracketOf, constructedColors, deckSizeFor, formatOf, isConstructedFormat, isSixtyFormat, spreadWeights } from '../format';
 import { isEarly, isRelevant, isTwoCard } from '../brackets/combos';
 import { axisLabel } from '../features';
 import { TYPE_MEMBER } from '../features/axes';
@@ -7,7 +7,7 @@ import { isLegalIn } from '../format';
 import { cardSourceNeeds } from '../mana';
 import { BASIC_LAND_QUALITY, rankQuality, rawQuality } from './quality';
 import { UNCONNECTED_EDGE, UNCONNECTED_LINK, isRingCard, linkIndex } from '../network/edges';
-import { allowedIdentity, cardFitsDeck, commanderCards, copyLimit, deckCounts, isBasicLand } from '../rules';
+import { allowedIdentity, cardFitsDeck, commanderCards, copyLimitIn, deckCounts, isBasicLand } from '../rules';
 import { AXIS_MEMBER, isLandCard, resolveThemeWeights, summarizeDeck } from '../summary';
 import { ROLE_LABEL, coverageRoles, roleNeeds, targetsFor } from '../targets';
 import type {
@@ -239,13 +239,17 @@ interface Setup {
   theme: Record<AxisId, number>;
   /** Theme weights sharpened (w × (w / strongest)^0.5) so the deck's main theme outranks its side themes. */
   pull: Record<AxisId, number>;
+  /** True when the deck's colours are known: it has a commander, or it is a constructed deck with colours set or cards in it. */
   identity: Set<Color>; hasCommander: boolean; commanderMvs: Set<number>;
+  /** A 60-card constructed format: no commander, no colour identity rule, up to four copies. */
+  constructed: boolean;
 }
 
 function staticCache(s: Setup): StaticCache {
   const { deck, ctx } = s;
   const theme = Object.entries(s.theme).filter(([, w]) => Number.isFinite(w) && w > 0).sort((a, b) => a[0].localeCompare(b[0]));
-  const key = JSON.stringify([deck.commanders, deck.chosenColor, s.bracket, theme]);
+  // A constructed deck's colours stand where the commanders do: they decide the static parts.
+  const key = JSON.stringify([deck.commanders, deck.chosenColor, s.bracket, theme, s.constructed ? [...s.identity] : null]);
   const all = ctx.db.all();
   let list = caches.get(ctx.db);
   if (!list) caches.set(ctx.db, (list = []));
@@ -291,7 +295,7 @@ function buildStat(card: Card, s: Setup, cache: StaticCache): Stat {
   // through cardFitsDeck, which knows the Rulebreaker commanders.
   let gate: Gate | null = null;
   let fits = isLegalIn(card, db);
-  if (fits && s.hasCommander) for (const c of card.colorIdentity) if (!s.identity.has(c)) { fits = false; break; }
+  if (fits && s.hasCommander && !s.constructed) for (const c of card.colorIdentity) if (!s.identity.has(c)) { fits = false; break; }
   if (!fits) {
     const v = cardFitsDeck(card, deck, db);
     if (v) gate = { code: v.code, message: v.message };
@@ -627,9 +631,10 @@ export function createScorer(deck: Deck, ctx: EngineContext): {
   const { db } = ctx;
   const bracket = (Math.min(5, Math.max(1, Math.round(Number(bracketOf(deck, db)) || 3)))) as Bracket;
   const theme = resolveThemeWeights(deck, ctx) ?? {};
-  const commanders = commanderCards(deck, db);
+  const constructed = isConstructedFormat(formatOf(db));
+  const commanders = constructed ? [] : commanderCards(deck, db);
   const size = deckSizeFor(db);
-  const noBracket = formatOf(db) === 'standardbrawl';
+  const noBracket = isSixtyFormat(formatOf(db));
   const weights: Weights = noBracket ? spreadWeights<PartKey>(ctx.edhrec ? WEIGHTS_EDHREC : WEIGHTS_PLAIN, 'bracket') : ctx.edhrec ? { ...WEIGHTS_EDHREC } : { ...WEIGHTS_PLAIN };
   // Theme weights are resolved once and pinned, so every leave-one-out deck reads the same ones.
   const pinned: Deck = { ...deck, targetBracket: bracket, themeWeights: theme };
@@ -642,7 +647,8 @@ export function createScorer(deck: Deck, ctx: EngineContext): {
   const setup: Setup = {
     deck: pinned, ctx, bracket, weights, theme, pull,
     identity: allowedIdentity(deck, db),
-    hasCommander: commanders.length > 0,
+    hasCommander: constructed ? constructedColors(deck, db).known : commanders.length > 0,
+    constructed,
     commanderMvs: new Set(commanders.map((c) => Math.max(0, finite(c.cmc)))),
   };
   const cache = staticCache(setup);
@@ -841,7 +847,7 @@ export function createScorer(deck: Deck, ctx: EngineContext): {
     const own = mainIds.has(card.oracleId) ? 0 : (commanderSlots.get(card.oracleId) ?? 0);
     const others = (st.counts.get(card.oracleId) ?? 0) - own;
     if (others > 0) {
-      const limit = copyLimit(card);
+      const limit = copyLimitIn(card, db);
       if (others >= limit) {
         const message = limit === 1
           ? `${card.name} is already in the deck; only one copy is allowed.`
@@ -900,7 +906,7 @@ export function createScorer(deck: Deck, ctx: EngineContext): {
           const loss = Math.min(synPts, r1(CONNECTION_LOSS * Math.min(1 - strongest / UNCONNECTED_EDGE, 1 - link / UNCONNECTED_LINK)));
           synPts = r1(synPts - loss);
           reasons.push(Math.round(loss) >= 1
-            ? `${signed(-Math.round(loss))} synergy: connects to nothing in this deck (no combo, theme or typal partner, little synergy with the commander)`
+            ? `${signed(-Math.round(loss))} synergy: connects to nothing in this deck (no combo, theme or typal partner${constructed ? '' : ', little synergy with the commander'})`
             : 'connects to nothing in this deck');
         }
       }
