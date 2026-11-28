@@ -29,7 +29,13 @@ const KEY = '__commanderForgeDiscover';
 const holder = globalThis as unknown as Record<string, Map<string, Job> | undefined>;
 const jobs = (): Map<string, Job> => (holder[KEY] ??= new Map());
 
-const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/**
+ * A pause between two pieces of work. The work is synchronous and takes about a second a piece; a
+ * request needs many turns of the event loop, and with `setImmediate` each turn waited for another
+ * piece (a click took 20 seconds and more). A short timer lets every waiting request finish.
+ */
+const PAUSE_MS = 10;
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
 
 /** The owned cards a search uses: with `freeOnly`, only cards with a copy no box or built deck holds. */
 const ownedFor = (freeOnly: boolean): Set<string> => (freeOnly ? freeOwnedSet(new Set()) : ownedSet());
@@ -114,7 +120,7 @@ async function run(job: Job, bracket: Bracket, scope: DiscoverScope, freeOnly: b
       for (const r of ranked) {
         r.pre = preScore(r.c, ownedCards, context(r.c.oracleId, bracket, format), bracket);
         s.done++;
-        if (s.done % 4 === 0) await tick();
+        await tick();
       }
       ranked.sort((a, b) => b.pre - a.pre || (a.c.oracleId < b.c.oracleId ? -1 : 1));
       ranked = ranked.slice(0, scope === 'owned' ? DISCOVER_MAX : UNOWNED_MAX);

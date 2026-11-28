@@ -23,6 +23,12 @@ const priceText = (t: DiscoverTier) =>
   t.wildcards ? wildcardText(t) : t.buys.length === 0 ? 'nothing to buy' : `$${t.price.toFixed(t.price < 100 ? 2 : 0)}${t.unpriced ? ` + ${t.unpriced} unpriced (?)` : ''}`;
 const tierKey = (t: DiscoverTier) => t.kind ?? String(t.cap);
 
+/**
+ * The last result seen per search, kept while the app is open: coming back to the page shows it at
+ * once instead of an empty page while the server answers.
+ */
+const seen = new Map<string, DiscoverState>();
+
 export default function DiscoverPage() {
   const notify = useNotify();
   const router = useRouter();
@@ -61,11 +67,15 @@ export default function DiscoverPage() {
         startDiscover(bracket, scope, freeOnly, buildFormat).then(take, (e) => notify.error(e));
         return;
       }
+      seen.set(seenKey, s);
       setState(s);
       setLookup((cur) => ({ ...cur, ...s.cards }));
       if (s.status === 'running') timer = setTimeout(() => getDiscover(bracket, scope, freeOnly, undefined, buildFormat).then(take, (e) => notify.error(e)), 700);
     };
-    setState(null);
+    const seenKey = [active?.id, buildFormat, bracket, scope, freeOnly].join(':');
+    const last = seen.get(seenKey) ?? null;
+    setState(last);
+    if (last) setLookup((cur) => ({ ...cur, ...last.cards }));
     setOpen(null);
     setLazy({});
     startDiscover(bracket, scope, freeOnly, buildFormat).then(take, (e) => notify.error(e));
@@ -73,7 +83,7 @@ export default function DiscoverPage() {
       run.current++;
       if (timer) clearTimeout(timer);
     };
-  }, [ready, bracket, scope, freeOnly, buildFormat, notify]);
+  }, [ready, bracket, scope, freeOnly, buildFormat, notify, active?.id]);
 
   const lazyKey = (id: string) => `${bracket}:${scope}:${freeOnly ? 'free' : 'all'}:${id}`;
   const expand = (entry: DiscoverEntry) => {

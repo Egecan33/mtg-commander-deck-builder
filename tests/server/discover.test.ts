@@ -60,3 +60,26 @@ describe('best from collection, by whose commander', () => {
     expect(() => discoverTiers(3, first, 'owned')).toThrow(/not in the result/);
   });
 });
+
+describe('best from collection stays out of the way of other requests', () => {
+  beforeAll(() => {
+    useServerDb(seedDb());
+    replaceCollection(['Sol Ring', 'Arcane Signet', 'Lightning Bolt', 'Command Tower', 'Counterspell', 'Swords to Plowshares', 'Llanowar Elves'].map((n) => `1 ${n}`).join('\n'));
+  });
+  afterAll(() => useServerDb(null));
+
+  it('lets a request of many steps finish while one commander is being worked on', async () => {
+    startDiscover(3, 'unowned');
+    const at = () => { const s = discoverState(3, 'unowned'); return { status: s.status, stage: s.stage, done: s.done }; };
+    // Wait until the search is under way.
+    while (at().status === 'running' && at().done < 2) await new Promise((r) => setTimeout(r, 5));
+    const before = at();
+    expect(before.status).toBe('running');
+    // A request takes many turns of the event loop; none of them may have to wait for more work.
+    for (let hop = 0; hop < 30; hop++) await new Promise((r) => setImmediate(r));
+    const after = at();
+    expect(after.stage).toBe(before.stage);
+    expect(after.done - before.done).toBeLessThanOrEqual(2);
+    while (at().status === 'running') await new Promise((r) => setTimeout(r, 20));
+  }, 240_000);
+});
