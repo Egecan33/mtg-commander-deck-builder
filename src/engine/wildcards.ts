@@ -26,6 +26,35 @@ export function wildcardsNeeded(deck: Deck, db: CardDb, owned: ReadonlySet<strin
   return need;
 }
 
+export interface CraftCopies { oracleId: string; rarity: ArenaRarity; copies: number; set: string | null; number: string | null }
+
+/**
+ * The copies a deck needs beyond what the collection holds, card by card (deck order): a 60-card
+ * constructed deck plays up to four of a card, and every copy past the owned ones costs one
+ * wildcard of the card's Arena rarity. Basic lands are free; a card not on Arena is left to legality.
+ */
+export function copiesToCraft(deck: Deck, db: CardDb, ownedQty: ReadonlyMap<string, number>): CraftCopies[] {
+  const want = new Map<string, number>();
+  for (const id of deck.commanders) want.set(id, (want.get(id) ?? 0) + 1);
+  if (deck.companion) want.set(deck.companion, (want.get(deck.companion) ?? 0) + 1);
+  for (const e of deck.main) if (e.qty >= 1) want.set(e.oracleId, (want.get(e.oracleId) ?? 0) + Math.floor(e.qty));
+  const out: CraftCopies[] = [];
+  for (const [id, qty] of want) {
+    const card = db.get(id);
+    if (!card || isBasicLand(card) || !card.arenaRarity) continue;
+    const copies = qty - Math.max(0, ownedQty.get(id) ?? 0);
+    if (copies > 0) out.push({ oracleId: id, rarity: card.arenaRarity, copies, set: card.arenaPrinting?.set ?? null, number: card.arenaPrinting?.number ?? null });
+  }
+  return out;
+}
+
+/** Wildcards a deck needs counted by copies (`copiesToCraft`): the constructed formats' count. */
+export function wildcardsNeededByCopies(deck: Deck, db: CardDb, ownedQty: ReadonlyMap<string, number>): Wildcards {
+  const need: Wildcards = { ...ZERO_WILDCARDS };
+  for (const line of copiesToCraft(deck, db, ownedQty)) need[line.rarity] += line.copies;
+  return need;
+}
+
 /** What is left of `have` after `need`, never below 0. */
 export function wildcardsLeft(have: Wildcards, need: Wildcards): Wildcards {
   const out: Wildcards = { ...ZERO_WILDCARDS };

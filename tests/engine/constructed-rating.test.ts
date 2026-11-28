@@ -126,8 +126,14 @@ describe('constructed card scores (no commander)', () => {
 
   it('reads the deck colours for castability: an off-colour card scores lower than in its own colour', () => {
     const elves = pioneer.get(card('Llanowar Elves').oracleId)!;
-    const inGreen = createScorer(shell(['G']), ctx).score(elves).score;
-    const inRed = createScorer(shell(['R']), ctx).score(elves).score;
-    expect(inGreen).toBeGreaterThan(inRed);
+    const cast = (colors: 'G' | 'R') => createScorer(shell([colors]), ctx).score(elves).parts.find((p) => p.key === 'cast')!.points;
+    expect(cast('G')).toBeGreaterThan(cast('R'));
+  });
+
+  it('gives a card that needs a commander no mana and no place in a build pool', () => {
+    const tower = constructedFixtureDb('historic').byName('Command Tower');
+    if (!tower) return; // not in this format's pool
+    const s = createScorer(shell(['R', 'G']), ctxOf(constructedFixtureDb('historic'))).score(tower);
+    expect(s.reasons.join(' ')).toMatch(/makes no mana without a commander/);
   });
 });

@@ -1,4 +1,4 @@
-import { bracketOf, deckSizeFor, formatOf } from '../format';
+import { bracketOf, formatOf, isConstructedFormat, libraryShareOf } from '../format';
 import { hasType, isEveryCreatureType } from '../rules';
 import { AXIS_MEMBER, deckCards, resolveThemeWeights } from '../summary';
 import { ONE_DROP_MIN, ONE_DROP_THEME_FIT, isOneDrop } from '../targets';
@@ -23,6 +23,8 @@ const SPELL_BONUS_FLOOR = 8;
 /** Creatures a deck that is neither typal nor spellslinger wants, by bracket. */
 const CREATURE_TARGET: PerBracket = [24, 24, 22, 18, 12];
 const CREATURE_BONUS = 7;
+/** Creatures a 60-card constructed deck wants unless it is typal or spellslinger. */
+const CONSTRUCTED_CREATURES = 20;
 /** Score bonus for a one-drop that helps the plan while the deck is under the shared minimum (targets.ts `ONE_DROP_MIN`). */
 const ONE_DROP_BONUS = 20;
 const ONE_DROP_BONUS_FLOOR = 12;
@@ -79,14 +81,15 @@ export function makePlan(deck: Deck, ctx: EngineContext): Plan {
   }
   const spellslinger = (weights.spellslinger ?? 0) >= SPELL_WEIGHT;
   // The counts above are for 99 cards besides the commander; Standard Brawl has 59.
-  const share = formatOf(ctx.db) === 'standardbrawl' ? (deckSizeFor(ctx.db) - 1) / 99 : 1;
+  const share = libraryShareOf(formatOf(ctx.db));
   const scaled = (n: number): number => (share === 1 ? n : n > 0 ? Math.max(1, Math.round(n * share)) : 0);
   return {
     bracket, tribe,
     tribeTarget: tribe ? scaled(TRIBE_TARGET[bracket - 1]!) : 0,
     genericTypalCap: tribe ? scaled(GENERIC_TYPAL_CAP[bracket - 1]!) : 0,
     spellTarget: spellslinger ? scaled(SPELL_TARGET[bracket - 1]!) : 0,
-    creatureTarget: tribe || spellslinger ? 0 : scaled(CREATURE_TARGET[bracket - 1]!),
+    // A 60-card constructed deck wins with creatures on the board: about a third of the deck.
+    creatureTarget: tribe || spellslinger ? 0 : isConstructedFormat(formatOf(ctx.db)) ? CONSTRUCTED_CREATURES : scaled(CREATURE_TARGET[bracket - 1]!),
     fastTarget: scaled(FAST_TARGET[bracket - 1]!),
     tutorCap: TUTOR_CAP[bracket - 1]!,
     packSize: scaled(PACK_SIZE[bracket - 1]!),

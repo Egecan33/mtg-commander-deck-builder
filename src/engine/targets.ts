@@ -73,7 +73,8 @@ const STD_NOTES = {
  * deck does not owe are freed (their bands start at 0), card draw is owed at 4, board wipes are 0-2
  * and the curve sits lower than a singleton deck's.
  */
-const CON_FREE_ROLES: readonly Role[] = ['ramp', 'protection', 'tutor', 'recursion', 'graveyard-hate'];
+export const CONSTRUCTED_FREE_ROLES: readonly Role[] = ['ramp', 'protection', 'tutor', 'recursion', 'graveyard-hate'];
+const CON_FREE_ROLES = CONSTRUCTED_FREE_ROLES;
 const CON_DRAW_LO = 4;
 const CON_WIPES: Band = [0, 2];
 const CON_AVG_MV: Band = [1.8, 3.0];

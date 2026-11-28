@@ -9,7 +9,7 @@ import { BASIC_LAND_QUALITY, rankQuality, rawQuality } from './quality';
 import { UNCONNECTED_EDGE, UNCONNECTED_LINK, isRingCard, linkIndex } from '../network/edges';
 import { allowedIdentity, cardFitsDeck, commanderCards, copyLimitIn, deckCounts, isBasicLand } from '../rules';
 import { AXIS_MEMBER, isLandCard, resolveThemeWeights, summarizeDeck } from '../summary';
-import { ROLE_LABEL, coverageRoles, roleNeeds, targetsFor } from '../targets';
+import { CONSTRUCTED_FREE_ROLES, ROLE_LABEL, coverageRoles, roleNeeds, targetsFor } from '../targets';
 import type {
   AxisId, Bracket, Card, CardDb, CardFeatures, CardScore, Color, Combo, Deck, DeckSummary, EdhrecData, EngineContext, Role,
   ScorePart, Targets,
@@ -111,6 +111,11 @@ const CURVE_SHAPE: readonly (readonly number[])[] = [
   [0.05, 0.22, 0.28, 0.21, 0.12, 0.07, 0.03, 0.02],
   [0.10, 0.32, 0.28, 0.15, 0.08, 0.04, 0.02, 0.01],
 ];
+/**
+ * ...and a 60-card constructed deck: lower, since the game is decided by what is cast in the first
+ * four turns (designer's call; half the spells cost two or less).
+ */
+const CONSTRUCTED_CURVE: readonly number[] = [0.02, 0.24, 0.3, 0.22, 0.13, 0.06, 0.02, 0.01];
 /** Share of a finished deck's lands expected to make any one colour, by number of colours. */
 const SOURCE_SHARE = [1, 1, 0.75, 0.6, 0.52, 0.48];
 const COMMANDER_MV_PENALTY = 0.15;
@@ -304,7 +309,8 @@ function buildStat(card: Card, s: Setup, cache: StaticCache): Stat {
   const roles = f?.roles ?? [];
   const tier = f?.powerTier ?? 2;
   const colourless = s.hasCommander && s.identity.size === 0;
-  const noMana = colourless && onlyIdentityMana(card);
+  // With no commander there is no "commander's color identity": such a card makes no mana in a constructed deck.
+  const noMana = (colourless || s.constructed) && onlyIdentityMana(card);
   const checkBracket = card.gameChanger || db.combosFor(card.oracleId).length > 0
     || roles.includes('mass-land-denial') || roles.includes('extra-turn') || roles.includes('game-changer');
 
@@ -351,7 +357,7 @@ function buildStat(card: Card, s: Setup, cache: StaticCache): Stat {
     const made = colors.filter((c) => finite(f.sources[c]) > 0);
     if (noMana) {
       fix = 0;
-      fixText = 'makes no mana with a colourless commander';
+      fixText = s.constructed ? 'makes no mana without a commander' : 'makes no mana with a colourless commander';
     } else if (colors.length === 0 || (!s.hasCommander && made.length === 0)) {
       // A colourless deck pays generic costs with any mana, so a land that makes a colour counts too.
       // (A fetchland counts as a source of its colours but finds nothing in such a deck.)
@@ -389,14 +395,18 @@ function buildStat(card: Card, s: Setup, cache: StaticCache): Stat {
   }
   if (noMana) {
     quality = Math.min(quality, NO_MANA_QUALITY);
-    qualityText = 'makes no mana with a colourless commander';
+    qualityText = s.constructed ? 'makes no mana without a commander' : 'makes no mana with a colourless commander';
   }
   quality = clamp01(quality);
 
   // The coverage entries the card counts toward (`roleNeeds`): its core packages by role or tag, the
   // wipe slot, other band roles. A mana card that makes no mana for this commander fills no slot.
   const tags = db.tagSlugs?.(card.oracleId) ?? [];
-  const needRoles = f && !noMana ? coverageRoles(card, f, tags, bracket).filter((r) => roleValue(r, bracket) !== undefined) : [];
+  // A 60-card constructed deck owes no ramp, protection, tutors, recursion or graveyard hate
+  // (`CONSTRUCTED_FREE_ROLES`): filling one of those is not a reason to play a card there.
+  const needRoles = f && !noMana
+    ? coverageRoles(card, f, tags, bracket).filter((r) => roleValue(r, bracket) !== undefined && !(s.constructed && CONSTRUCTED_FREE_ROLES.includes(r)))
+    : [];
   let synText = synAxis ? `${axisLabel(synAxis)} ${synSide === 'p' ? 'payoff' : 'piece'}${second ? ', fits a second theme' : ''}` : '';
   const themeMember = !land && syn >= THEME_MEMBER;
   if (land) syn *= LAND_THEME_SHARE;
@@ -550,7 +560,7 @@ function buildState(deck: Deck, s: Setup, themeCount: number): State {
   const lands = Math.max(finite(summary.landsEffective), targets.lands);
 
   const slots = Math.max(1, size - targets.lands);
-  const curveFit = CURVE_SHAPE[bracket - 1].map((share, i) => {
+  const curveFit = (s.constructed ? CONSTRUCTED_CURVE : CURVE_SHAPE[bracket - 1]).map((share, i) => {
     const ratio = finite(summary.curve[i]) / Math.max(0.5, share * slots);
     return ratio <= 0.8 ? 1 : ratio >= 1.3 ? 0.2 : 1 - ((ratio - 0.8) / 0.5) * 0.8;
   });

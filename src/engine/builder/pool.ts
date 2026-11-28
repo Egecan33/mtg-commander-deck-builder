@@ -1,4 +1,4 @@
-import { isLegalIn } from '../format';
+import { constructedColors, formatOf, isConstructedFormat, isLegalIn } from '../format';
 import { wildcardFor, wildcardsLeft, wildcardsNeeded } from '../wildcards';
 import { allowedIdentity, cardFitsDeck, commanderCards, companionViolation, copyLimit, hasType, isBasicLand } from '../rules';
 import { createScorer } from '../scoring';
@@ -99,6 +99,29 @@ const LOW_BRACKET_TUTOR_COST = 6;
  * picks, so the theme's seven-drops give way to the one- and two-mana cards a cEDH list is made of.
  */
 const CEDH_MV_COST: readonly number[] = [0, 0, 0, 2, 6, 11, 15];
+
+/**
+ * 60-card constructed games are decided on tempo, and the only quality data here is Commander play
+ * rates, which favour slow value cards. The build's own corrections, in score points: mana value
+ * costs (index = mana value, the last entry for 6 and up), a creature or a removal spell gains a
+ * little, and a colourless noncreature artifact that neither removes nor draws (a mana rock, a
+ * utility trinket) loses `CON_TRINKET_COST` unless it is on theme.
+ */
+const CON_MV_COST: readonly number[] = [0, 0, 0, 1, 4, 9, 15];
+const CON_BOARD_BONUS = 3;
+const CON_TRINKET_COST = 10;
+/** A card that names the commander (Command Tower, Arcane Signet) does nothing without one. */
+export const NEEDS_COMMANDER = /\bcommander\b/i;
+
+export function constructedAdjust(card: Card, f: CardFeatures, theme: number): number {
+  if (isLandCard(f)) return 0;
+  let adjust = -CON_MV_COST[Math.min(CON_MV_COST.length - 1, Math.max(0, Math.floor(card.cmc || 0)))]!;
+  const creature = hasType(card, 'Creature');
+  const answers = f.roles.includes('spot-removal') || f.roles.includes('counterspell');
+  if (creature || answers) adjust += CON_BOARD_BONUS;
+  if (!creature && !answers && card.colorIdentity.length === 0 && hasType(card, 'Artifact') && !f.roles.includes('draw') && theme < 0.5) adjust -= CON_TRINKET_COST;
+  return adjust;
+}
 
 /** The build's own preference for or against a card at this bracket, in score points. */
 export function bracketAdjust(card: Card, f: CardFeatures, bracket: number): number {
@@ -241,12 +264,18 @@ export function buildPool(deck: Deck, ctx: EngineContext, opts: BuildOptions): P
   const weights = resolveThemeWeights(deck, ctx) ?? {};
   const candidate = (card: Card, f: CardFeatures, j: number, base: number): Candidate => ({
     card, f, land: isLandCard(f), jitter: j, base, kind: kindOf(card, f, plan, db.tagSlugs?.(card.oracleId) ?? []),
-    adjust: bracketAdjust(card, f, plan.bracket), theme: themeFit(f, weights),
+    adjust: isConstructedFormat(formatOf(db)) ? constructedAdjust(card, f, themeFit(f, weights)) : bracketAdjust(card, f, plan.bracket),
+    theme: themeFit(f, weights),
   });
   const allowedColors = allowedIdentity(deck, db);
   // Without a known commander there is no identity yet: every colour is open.
-  const hasCommander = commanderCards(deck, db).length > 0;
+  // A constructed deck's colours (`Deck.colors`, or its cards') stand in for the commander's: no
+  // rule holds a card to them, so the pool does (a build stays in the colours it was asked for).
+  const constructed = isConstructedFormat(formatOf(db));
+  const hasCommander = constructed ? constructedColors(deck, db).known : commanderCards(deck, db).length > 0;
   const identity = hasCommander ? COLORS.filter((c) => allowedColors.has(c)) : [...COLORS];
+  const inColours = (card: Card): boolean =>
+    !constructed || (!NEEDS_COMMANDER.test(card.oracleText) && (!hasCommander || card.colorIdentity.every((c) => allowedColors.has(c))));
   const bare: Deck = { ...deck, main: [] };
   const scorer = createScorer(bare, ctx);
   const commanders = new Set(deck.commanders);
@@ -256,7 +285,7 @@ export function buildPool(deck: Deck, ctx: EngineContext, opts: BuildOptions): P
   for (const card of db.all()) {
     const j = (rng() * 2 - 1) * JITTER; // drawn for every card, so filters do not shift the stream
     jitter.set(card.oracleId, j);
-    if (commanders.has(card.oracleId) || isBasicLand(card) || !allowed(card)) continue;
+    if (commanders.has(card.oracleId) || isBasicLand(card) || !allowed(card) || !inColours(card)) continue;
     const f = db.features(card.oracleId);
     if (!f) continue;
     const s = scorer.score(card);

@@ -1,5 +1,5 @@
 import { analyzeBracket } from '../brackets';
-import { deckSizeFor, formatOf } from '../format';
+import { deckSizeFor, formatOf, isConstructedFormat, isSixtyFormat, libraryShareOf } from '../format';
 import { cardSourceNeeds } from '../mana';
 import { rateDeck } from '../rating';
 import { allowedIdentity, companionViolation, copyLimit, deckCounts, isBasicLand, validateDeck } from '../rules';
@@ -11,6 +11,7 @@ import { bestReplacement, climb, fineRating, nextOffender } from './improve';
 import { COLORS, RELIABLE_SOURCE, addCard, buildPool, deckCount, isCore, isStaple, packWanted, qtyOf, removeCard, sharedTypeFor } from './pool';
 import type { Candidate, Pool } from './pool';
 import { planBonus, tallyDeck } from './plan';
+import { buildConstructed } from './constructed';
 
 /**
  * Coverage entries (`roleNeeds`: the core packages, the board-wipe slot, the other bands) the fill
@@ -54,7 +55,7 @@ const SPLASH_SHARE = 2.5;
 const finite = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
 /** Targets of the finished deck: the deck padded to 100 with basics, so nothing is scaled. */
-function finalTargets(deck: Deck, ctx: EngineContext, pool: Pool): Targets {
+export function finalTargets(deck: Deck, ctx: EngineContext, pool: Pool): Targets {
   const pad = deckSizeFor(ctx.db) - deckCount(deck);
   const basic = Object.values(pool.basics)[0];
   const padded = pad > 0 && basic ? addCard(deck, basic.oracleId, pad) : deck;
@@ -244,7 +245,7 @@ function fillLands(start: Deck, ctx: EngineContext, pool: Pool, slots: number): 
   const nColors = pool.identity.length;
   const ci = Math.min(5, nColors);
   // The land caps are for a 100-card deck; Standard Brawl plays 59 cards and about 24 lands.
-  const landShare = formatOf(ctx.db) === 'standardbrawl' ? (deckSizeFor(ctx.db) - 1) / 99 : 1;
+  const landShare = libraryShareOf(formatOf(ctx.db));
   const nonbasicCap = landShare === 1 ? NONBASIC_CAP[ci]! : Math.round(NONBASIC_CAP[ci]! * landShare);
   const utilityCap = landShare === 1 ? UTILITY_CAP[ci]! : Math.max(UTILITY_CAP[ci]! > 0 ? 1 : 0, Math.round(UTILITY_CAP[ci]! * landShare));
   const used = new Set(deckCounts(deck).keys());
@@ -324,7 +325,7 @@ function fillLands(start: Deck, ctx: EngineContext, pool: Pool, slots: number): 
  * Adds `left` basic lands, split so each colour reaches the sources its most demanding spell needs;
  * what is left over follows the deck's pip counts. Colourless decks get Wastes.
  */
-function addBasics(start: Deck, ctx: EngineContext, pool: Pool, slots: number): Deck {
+export function addBasics(start: Deck, ctx: EngineContext, pool: Pool, slots: number): Deck {
   let deck = start;
   let left = slots;
   if (left <= 0) return deck;
@@ -440,7 +441,7 @@ function repair(start: Deck, ctx: EngineContext, pool: Pool, keep: Set<string>):
  */
 function tunePower(start: Deck, ctx: EngineContext, pool: Pool, keep: Set<string>): Deck {
   const { db } = ctx;
-  if (formatOf(db) === 'standardbrawl') return start; // no brackets there: "plays like" is not a target
+  if (isSixtyFormat(formatOf(db))) return start; // no brackets there: "plays like" is not a target
   const target = pool.plan.bracket;
   const gapOf = (d: Deck): number => {
     const plays = analyzeBracket(d, ctx).playsLike;
@@ -517,6 +518,8 @@ function settleCompanion(deck: Deck, ctx: EngineContext, notes: string[]): Deck 
 }
 
 function build(start0: Deck, keep: Set<string>, ctx: EngineContext, opts: BuildOptions, notes: string[] = []): Deck {
+  // The 60-card constructed formats have no commander and play four-ofs: their own build loop.
+  if (isConstructedFormat(formatOf(ctx.db))) return buildConstructed(start0, keep, ctx, opts, notes);
   const start = settleCompanion(start0, ctx, notes);
   let deck = buildOnce(start, keep, ctx, opts);
   // A companion condition the finished deck still breaks (Yorion wants 120 cards; a condition the
@@ -590,7 +593,7 @@ function ensureWinConditions(start: Deck, ctx: EngineContext, pool: Pool, keep: 
     }
     if (!out) break;
     // Never at the price of legality or of the bracket the deck plays at.
-    const std = formatOf(ctx.db) === 'standardbrawl';
+    const std = isSixtyFormat(formatOf(ctx.db));
     const plays = std ? 0 : analyzeBracket(deck, ctx).playsLike;
     let next: Deck | null = null;
     for (const { c } of ins.slice(0, 4)) {

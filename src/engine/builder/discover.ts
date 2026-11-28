@@ -1,5 +1,5 @@
 import { rateDeck } from '../rating';
-import { deckSizeFor, formatOf, isLegalIn } from '../format';
+import { formatOf, isLegalIn, isSixtyFormat, libraryShareOf } from '../format';
 import { canLead, isBasicLand } from '../rules';
 import { createScorer } from '../scoring';
 import { isLandCard } from '../summary';
@@ -56,7 +56,7 @@ export function preScore(commander: Card, ownedCards: readonly Card[], ctx: Engi
 /** Owned cards counted by `quickFit`. */
 const QUICK_TOP = 60;
 /** How many of the best cards a ranking sums: 60 for a 99-card deck, fewer in Standard Brawl's 59. */
-const topFor = (n: number, db: CardDb): number => (formatOf(db) === 'standardbrawl' ? Math.round((n * (deckSizeFor(db) - 1)) / 99) : n);
+const topFor = (n: number, db: CardDb): number => (isSixtyFormat(formatOf(db)) ? Math.round(n * libraryShareOf(formatOf(db))) : n);
 
 /**
  * A much cheaper stand-in for `preScore`, for ranking thousands of commanders before the real
