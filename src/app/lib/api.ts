@@ -591,7 +591,11 @@ export interface AnalyzeResponse {
   arena: ArenaReport | null;
 }
 /** One card of a Brawl deck that is not owned: the rarity of wildcard it takes and the Arena printing to craft. */
-export interface CraftLine { oracleId: string; rarity: ArenaRarity; set: string | null; number: string | null }
+export interface CraftLine {
+  oracleId: string; rarity: ArenaRarity; set: string | null; number: string | null;
+  /** A constructed deck: copies to craft (the deck plays more than the collection holds). Absent means one. */
+  copies?: number;
+}
 export interface ArenaReport {
   /** Wildcards per rarity for the cards not owned (basic lands are free; each different card counts once). */
   needed: Wildcards;
@@ -674,6 +678,8 @@ export interface BuildRequestOptions {
 export interface BuildRequest { deck: Deck; mode: BuildMode; options?: BuildRequestOptions }
 export interface BuildDeckResponse {
   deck: Deck; seed: number; cards: CardLookup;
+  /** A constructed build: what had to give (colours picked for the deck, a collection too thin to reach 60). Absent when nothing did. */
+  note?: string;
   /** The built deck's cards that take a held copy (as `AnalyzeResponse.conflicts.cards`). */
   heldBy: HeldBy;
 }

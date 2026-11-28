@@ -7,6 +7,7 @@ import { useFilters } from '../lib/filters';
 import { useBuildFormat } from './Shell';
 import { isAbort } from '../lib/ui';
 import { CommanderTileView } from './CommanderTileView';
+import { isConstructedFormat } from '../lib/formats';
 
 /** "Commanders that want this card": a row of commander tiles scored for it, fetched shortly after the drawer opens. */
 export function WantedBy({ oracleId, bracket }: { oracleId: string; bracket?: Bracket }) {
@@ -18,6 +19,7 @@ export function WantedBy({ oracleId, bracket }: { oracleId: string; bracket?: Br
   useEffect(() => {
     setData(null);
     setFailed(false);
+    if (isConstructedFormat(format)) return; // no commanders in a 60-card constructed format
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       getWantedBy(oracleId, b, ctrl.signal, format).then(setData, (e) => { if (!isAbort(e)) setFailed(true); });
@@ -25,6 +27,7 @@ export function WantedBy({ oracleId, bracket }: { oracleId: string; bracket?: Br
     return () => { clearTimeout(t); ctrl.abort(); };
   }, [oracleId, b, format]);
 
+  if (isConstructedFormat(format)) return null;
   return (
     <section className="mt-5 border-t border-slag pt-4" data-testid="wanted-by">
       <h3 className="text-[18px] leading-tight">Commanders that want this card</h3>

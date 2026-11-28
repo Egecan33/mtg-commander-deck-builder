@@ -9,6 +9,7 @@ import {
 } from '../lib/api';
 import { useFilters } from '../lib/filters';
 import { NO_STANDARD_BRAWL, errText, fmtDate, isAbort } from '../lib/ui';
+import { ARENA_FORMAT_INFO, CONSTRUCTED_FORMATS, noConstructedData } from '../lib/formats';
 import { Menu } from './Menu';
 
 // ---------------------------------------------------------------------------------------------
@@ -81,7 +82,7 @@ const CollectionsContext = createContext<CollectionsValue>({
 });
 export const useCollections = (): CollectionsValue => useContext(CollectionsContext);
 
-/** The MTG Arena format new decks are built in ('brawl' or 'standardbrawl'), or null while a Physical (Commander) collection is active. */
+/** The MTG Arena format new decks are built in (Brawl, Standard Brawl or a 60-card constructed format), or null while a Physical (Commander) collection is active. */
 export function useBuildFormat(): ArenaFormat | null {
   const { active } = useCollections();
   const { arenaFormat } = useFilters();
@@ -279,7 +280,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }), [collections, arena, arenaBusy, refreshCollections, runArenaSync, readArenaFull, notify]);
   const activeCollection = collectionsValue.active;
   const { arenaFormat, set: setFilters } = useFilters();
-  const setArenaFormat = (f: 'brawl' | 'standardbrawl') => setFilters({ arenaFormat: f });
+  const setArenaFormat = (f: ArenaFormat) => setFilters({ arenaFormat: f });
   // A collection picked in the top bar while a deck was open: switched once the deck page has gone.
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
   useEffect(() => {
@@ -347,9 +348,9 @@ export function Shell({ children }: { children: ReactNode }) {
               </label>
               {activeCollection?.kind === 'arena' && (
                 <Menu
-                  label={arenaFormat === 'standardbrawl' ? 'Standard Brawl (60)' : 'Brawl (100)'}
+                  label={ARENA_FORMAT_INFO[arenaFormat].label}
                   className="chip"
-                  title="The MTG Arena format new decks are built in and the Commanders list shows: Arena cards only, your wildcards as the budget"
+                  title="The MTG Arena format new decks are built in: Arena cards only, your wildcards as the budget. Brawl formats have a commander; the 60-card formats are built from colours."
                   testId="mode-brawl"
                   items={[
                     { label: 'Brawl (100)', description: 'Arena Brawl: 100 cards, one commander.', onSelect: () => setArenaFormat('brawl'), testId: 'arena-format-brawl' },
@@ -361,6 +362,17 @@ export function Shell({ children }: { children: ReactNode }) {
                       disabled: status?.counts.standardBrawl === 0,
                       title: status?.counts.standardBrawl === 0 ? NO_STANDARD_BRAWL : undefined,
                     },
+                    ...CONSTRUCTED_FORMATS.map((f) => {
+                      const none = (status?.counts.constructed?.[f] ?? 0) === 0;
+                      return {
+                        label: ARENA_FORMAT_INFO[f].label,
+                        description: ARENA_FORMAT_INFO[f].description,
+                        onSelect: () => setArenaFormat(f),
+                        testId: `arena-format-${f}`,
+                        disabled: none,
+                        title: none ? noConstructedData(f) : undefined,
+                      };
+                    }),
                   ]}
                 />
               )}

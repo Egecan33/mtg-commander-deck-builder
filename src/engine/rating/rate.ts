@@ -781,8 +781,8 @@ const CON_THREAT_POWER = 3;
 const CON_THREATS_PER_WINCON = 4;
 
 /**
- * Consistency of a 60-card constructed deck: keepable opening hands (35%), three lands by turn
- * three (25%), a play by turn two (20%), and playsets (20%): the share of its spells held as three
+ * Consistency of a 60-card constructed deck: keepable opening hands (30%), three lands by turn
+ * three (20%), a play by turn two (20%), and playsets (30%): the share of its spells held as three
  * or four copies, since drawing the same best cards every game is what four-ofs are for.
  */
 function constructedConsistency(f: Facts): Part {
@@ -799,14 +799,14 @@ function constructedConsistency(f: Facts): Part {
   if (keepable < 0.9) {
     issues.push({
       text: `Opening hands hold 2-4 lands only ${pct(keepable)} of the time, even with one mulligan.`,
-      filter: tooMany ? null : { land: true }, actionable: !tooMany, loss: 0.35 * (1 - keepable),
+      filter: tooMany ? null : { land: true }, actionable: !tooMany, loss: 0.3 * (1 - keepable),
     });
   }
   const full = s.cardCount >= 0.6 * f.size;
   const drops = pAtLeast(library, landish, Math.min(library, 9), 3);
   const dropScore = clamp01(drops / 0.8);
   if (full && drops < 0.75) {
-    issues.push({ text: `${pct(drops)} chance of 3 lands by turn 3; more lands would steady it.`, filter: { land: true }, actionable: true, loss: 0.25 * (1 - dropScore) });
+    issues.push({ text: `${pct(drops)} chance of 3 lands by turn 3; more lands would steady it.`, filter: { land: true }, actionable: true, loss: 0.2 * (1 - dropScore) });
   }
   const cheap = sum((c) => nonland(c) && c.card.cmc <= 2);
   const early = pAtLeast(library, cheap, Math.min(library, 8), 1);
@@ -823,10 +823,10 @@ function constructedConsistency(f: Facts): Part {
   if (playsets < 1 && spells > 0) {
     issues.push({
       text: `Only ${pct(share)} of the spells are three- or four-ofs; ${pct(PLAYSET_SHARE_FULL)} or more makes the deck play the same way every game. Run more copies of its best cards.`,
-      filter: null, actionable: false, loss: 0.2 * (1 - playsets),
+      filter: null, actionable: false, loss: 0.3 * (1 - playsets),
     });
   }
-  return { value: 0.35 * keepable + 0.25 * dropScore + 0.2 * early + 0.2 * playsets, issues };
+  return { value: 0.3 * keepable + 0.2 * dropScore + 0.2 * early + 0.3 * playsets, issues };
 }
 
 function consistencyPart(f: Facts): Part {

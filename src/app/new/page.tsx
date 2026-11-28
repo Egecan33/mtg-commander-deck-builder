@@ -11,9 +11,16 @@ import { useBuildFormat, useNotify } from '../components/Shell';
 import { VirtualGrid, usePaged } from '../components/VirtualGrid';
 import { buildDeck, createDeck, getCommanders, getPartners, loadEdhrec, type ColorLetter, type ColorMode, type CommanderCard } from '../lib/api';
 import { BRACKETS, COLOR_NAME, fmtInt } from '../lib/ui';
+import { isConstructedFormat } from '../lib/formats';
+import { ConstructedNew } from './ConstructedNew';
 
 const PAGE = 120;
 export default function NewDeckPage() {
+  const format = useBuildFormat();
+  return isConstructedFormat(format) ? <ConstructedNew format={format} /> : <CommanderNew />;
+}
+
+function CommanderNew() {
   const router = useRouter();
   const notify = useNotify();
   const buildFormat = useBuildFormat();

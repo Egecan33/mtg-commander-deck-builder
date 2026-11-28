@@ -50,8 +50,11 @@ const finite = (n: unknown): number => (typeof n === 'number' && Number.isFinite
 interface Budget {
   /** Copies of the card the deck may hold in all (the copies already in it included). */
   cap(card: Card, held: number): number;
-  /** Called for every copy the build adds. */
-  spend(card: Card, heldBefore: number): void;
+  /**
+   * Reads the wildcards left off the deck as it stands (the same count the deck page reports,
+   * `wildcardsNeededByCopies`). Called before every pick, so the budget can never drift from the deck.
+   */
+  sync(deck: Deck): void;
 }
 
 function makeBudget(start: Deck, ctx: EngineContext, opts: BuildOptions): Budget {
@@ -88,10 +91,9 @@ function makeBudget(start: Deck, ctx: EngineContext, opts: BuildOptions): Budget
       }
       return cap;
     },
-    spend(card, heldBefore) {
-      if (!left || isBasicLand(card)) return;
-      const r = rarityOf(card);
-      if (r && heldBefore >= ownedCopies(card.oracleId) && left[r] > 0) left[r]--;
+    sync(deck) {
+      if (!left || !opts.wildcards) return;
+      left = wildcardsLeft(opts.wildcards, ownedQty ? wildcardsNeededByCopies(deck, db, ownedQty) : wildcardsNeeded(deck, db, owned));
     },
   };
 }
@@ -113,9 +115,10 @@ function fillSpells(start: Deck, ctx: EngineContext, pool: Pool, budget: Budget,
     if (!hit) keys.set(c.card.oracleId, (hit = coverageRoles(c.card, c.f, ctx.db.tagSlugs?.(c.card.oracleId) ?? [], pool.plan.bracket)));
     return hit;
   };
-  let cands = pool.nonland;
+  const cands = pool.nonland;
   for (let i = 0; i < slots && cands.length > 0; i++) {
     const counts = deckCounts(deck);
+    budget.sync(deck);
     const scorer = createScorer(deck, ctx);
     const summary = summarizeDeck(deck, ctx.db);
     const targets = finalTargets(deck, ctx, pool);
@@ -129,11 +132,12 @@ function fillSpells(start: Deck, ctx: EngineContext, pool: Pool, budget: Budget,
     }
     const mustFill = under.size > 0 && owed >= slots - i;
     const tally = tallyDeck(deck, ctx, pool.plan);
-    cands = cands.filter((c) => (counts.get(c.card.oracleId) ?? 0) < budget.cap(c.card, counts.get(c.card.oracleId) ?? 0));
+    // Not a lasting filter: a copy the deck gives back later (the land settle) frees its wildcard again.
+    const open = cands.filter((c) => (counts.get(c.card.oracleId) ?? 0) < budget.cap(c.card, counts.get(c.card.oracleId) ?? 0));
     const pick = (strictness: 0 | 1 | 2): Candidate | null => {
       let best: Candidate | null = null;
       let bestScore = -Infinity;
-      for (const c of cands) {
+      for (const c of open) {
         if (strictness === 2 && mustFill && !keysOf(c).some((r) => under.has(r))) continue;
         if (strictness >= 1 && keysOf(c).some((r) => full.has(r))) continue;
         const bonus = planBonus(c.kind, tally, pool.plan);
@@ -148,7 +152,6 @@ function fillSpells(start: Deck, ctx: EngineContext, pool: Pool, budget: Budget,
     };
     const chosen = pick(2) ?? pick(1) ?? (strict ? null : pick(0));
     if (!chosen) break;
-    budget.spend(chosen.card, counts.get(chosen.card.oracleId) ?? 0);
     deck = addCard(deck, chosen.card.oracleId);
   }
   return deck;
@@ -175,10 +178,10 @@ function fillManaBase(start: Deck, ctx: EngineContext, pool: Pool, budget: Budge
       if (scorer.score(c.card).gate) continue;
       const tap = finite(c.f.taplandWeight);
       for (;;) {
+        budget.sync(deck);
         const held = deckCounts(deck).get(c.card.oracleId) ?? 0;
         if (picked >= room || held >= budget.cap(c.card, held)) break;
         if (tap > 0 && taplands + tap > tapCap) break;
-        budget.spend(c.card, held);
         deck = addCard(deck, c.card.oracleId);
         taplands += tap;
         picked++;

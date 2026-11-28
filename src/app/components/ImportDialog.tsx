@@ -7,6 +7,7 @@ import { createDeck, importDeck, type ImportResponse } from '../lib/api';
 import { BRACKETS, deckCount } from '../lib/ui';
 import { CardImage, Overlay } from './card';
 import { useBuildFormat, useNotify } from './Shell';
+import { formatLabel, isConstructedFormat } from '../lib/formats';
 
 const SAMPLE = 'Commander\n1 Lathril, Blade of the Elves\n\nDeck\n1 Sol Ring\n1 Elvish Mystic\n...';
 
@@ -14,7 +15,10 @@ const SAMPLE = 'Commander\n1 Lathril, Blade of the Elves\n\nDeck\n1 Sol Ring\n1 
 export function ImportDialog({ onClose, defaultBracket = 3 }: { onClose: () => void; defaultBracket?: Bracket }) {
   const router = useRouter();
   const notify = useNotify();
-  const std = useBuildFormat() === 'standardbrawl';
+  const format = useBuildFormat();
+  const constructed = isConstructedFormat(format);
+  // No bracket to pick in the 60-card formats.
+  const std = format === 'standardbrawl' || constructed;
   const [text, setText] = useState('');
   const [name, setName] = useState('');
   const [bracket, setBracket] = useState<Bracket>(defaultBracket);
@@ -27,7 +31,7 @@ export function ImportDialog({ onClose, defaultBracket = 3 }: { onClose: () => v
     setBusy(true);
     setProblem(null);
     try {
-      const res = await importDeck({ text, name: name.trim() || undefined, targetBracket: bracket, arenaFormat: std ? 'standardbrawl' : undefined });
+      const res = await importDeck({ text, name: name.trim() || undefined, targetBracket: bracket, arenaFormat: format && format !== 'brawl' ? format : undefined });
       setResult(res);
       setReadText(text);
       if (!name.trim() && res.deck.name) setName(res.deck.name);
@@ -62,6 +66,7 @@ export function ImportDialog({ onClose, defaultBracket = 3 }: { onClose: () => v
             <p className="mt-1 max-w-[62ch] text-ash">
               Paste a list exported from Moxfield, Archidekt, MTG Arena or a text file: one card per line, with the commander under a “Commander” heading.
               Set codes, collector numbers and foil marks are ignored.
+              {constructed && ` Read as a ${formatLabel(format)} list: 60 cards or more, up to four copies, no commander. A “Sideboard” section and a companion are read and left out (not supported yet).`}
             </p>
           </div>
           <button type="button" className="btn btn-quiet btn-sm ml-auto" onClick={onClose}>Close</button>

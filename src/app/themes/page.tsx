@@ -5,8 +5,11 @@ import { useEffect, useState } from 'react';
 import { useBuildFormat, useNotify } from '../components/Shell';
 import { getThemes, type ThemeInfo } from '../lib/api';
 import { themeHref } from '../lib/links';
+import { commanderOnly } from '../components/NotInFormat';
 
-export default function ThemesPage() {
+export default commanderOnly(ThemesPage, 'Themes');
+
+function ThemesPage() {
   const notify = useNotify();
   const format = useBuildFormat();
   const [themes, setThemes] = useState<ThemeInfo[] | null>(null);

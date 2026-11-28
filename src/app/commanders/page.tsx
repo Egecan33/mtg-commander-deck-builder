@@ -11,13 +11,16 @@ import { VirtualGrid, usePaged } from '../components/VirtualGrid';
 import { getCommanders, getThemes, type ColorLetter, type ColorMode, type CommanderSort, type CommanderTile, type ThemeInfo } from '../lib/api';
 import { setFilters, useFilters } from '../lib/filters';
 import { axisLabel, fmtInt } from '../lib/ui';
+import { commanderOnly } from '../components/NotInFormat';
 
 const PAGE = 120;
 const SORTS: { id: CommanderSort; label: string }[] = [
   { id: 'popularity', label: 'Most played' }, { id: 'name', label: 'Name' }, { id: 'price', label: 'Price' }, { id: 'best', label: 'Best deck from my collection' },
 ];
 
-export default function CommandersPage() {
+export default commanderOnly(CommandersPage, 'Commanders');
+
+function CommandersPage() {
   const notify = useNotify();
   const { bracket, ownedOnly } = useFilters();
   const buildFormat = useBuildFormat();

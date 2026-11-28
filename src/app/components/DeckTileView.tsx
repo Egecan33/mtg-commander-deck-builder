@@ -7,11 +7,15 @@ import type { DeckTile } from '../lib/api';
 import { commanderHref } from '../lib/links';
 import { BAND_VAR, bandOf, bracketName, fmtDate } from '../lib/ui';
 import { ArtCrop } from './ArtCrop';
+import { formatLabel, isConstructedFormat, sizeOf } from '../lib/formats';
 
 /** A saved deck as a tile: its commanders' art, rating, bracket and chips. `footer` is the row of actions under it (the date when absent). */
 export function DeckTileView({ deck: d, footer }: { deck: DeckTile; footer?: ReactNode }) {
   const router = useRouter();
-  const size = d.format === 'standardbrawl' ? 60 : 100;
+  const size = sizeOf(d.format);
+  // A 60-card constructed deck: no commander, sixty is a minimum, no bracket.
+  const con = isConstructedFormat(d.format);
+  const sixty = d.format === 'standardbrawl' || con;
   const broken = !d.legal && d.cardCount >= size;
   const band = broken ? 'low' : bandOf(d.rating);
   return (
@@ -24,7 +28,7 @@ export function DeckTileView({ deck: d, footer }: { deck: DeckTile; footer?: Rea
               >
                 <div className="relative flex">
                   {d.commanders.length ? d.commanders.slice(0, 2).map((c) => <ArtCrop key={c.oracleId} card={c} />) : (
-                    <div className="display flex w-full items-center justify-center bg-iron text-ash" style={{ aspectRatio: '1.36' }}>No commander yet</div>
+                    <div className="display flex w-full items-center justify-center bg-iron text-ash" style={{ aspectRatio: '1.36' }}>{con ? `${formatLabel(d.format)} deck` : 'No commander yet'}</div>
                   )}
                   <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-anvil to-transparent" />
                   <div className="absolute bottom-2 right-3 flex items-end gap-2">
@@ -44,7 +48,7 @@ export function DeckTileView({ deck: d, footer }: { deck: DeckTile; footer?: Rea
               <div className="px-4 pb-3">
                 <p className="truncate text-ash" data-testid="deck-tile-commanders">
                   {d.commanders.length === 0
-                    ? 'Choose a commander in the builder'
+                    ? con ? '60 cards, no commander' : 'Choose a commander in the builder'
                     : d.commanders.map((c, i) => (
                         <span key={c.oracleId}>
                           {i > 0 && ' and '}
@@ -55,17 +59,17 @@ export function DeckTileView({ deck: d, footer }: { deck: DeckTile; footer?: Rea
                       ))}
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {d.format === 'standardbrawl' ? (
-                    <span className="chip text-bone" data-testid="tile-format">Standard Brawl</span>
+                  {sixty ? (
+                    <span className="chip text-bone" data-testid="tile-format">{formatLabel(d.format)}</span>
                   ) : (
                     <span className="chip text-bone">Bracket {d.targetBracket}, {bracketName(d.targetBracket)}</span>
                   )}
-                  <span className={`chip ${d.cardCount === size ? '' : 'border-band-mid text-band-mid'}`}>{d.cardCount} / {size}</span>
+                  <span className={`chip ${(con ? d.cardCount >= size : d.cardCount === size) ? '' : 'border-band-mid text-band-mid'}`}>{d.cardCount} / {size}</span>
                   {/* in the caption row, not over the art (app map) */}
                   <span className="chip tabular-nums" title="How well the cards work together, out of 100" data-testid="deck-cohesion">Cohesion {d.cohesion}</span>
                   {d.built && <span className="chip border-brass text-brass" title="The cards are really in this deck" data-testid="deck-built-chip">Built</span>}
                   {broken && <span className="chip border-band-low text-band-low">Not legal</span>}
-                  {d.format !== 'standardbrawl' && d.playsLike !== d.targetBracket && <span className="chip">plays like {d.playsLike}</span>}
+                  {!sixty && d.playsLike !== d.targetBracket && <span className="chip">plays like {d.playsLike}</span>}
                   {d.combos > 0 && <span className="chip" data-testid="tile-combos">{d.combos} {d.combos === 1 ? 'combo' : 'combos'}</span>}
                 </div>
               </div>

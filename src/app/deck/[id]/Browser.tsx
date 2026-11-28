@@ -42,7 +42,7 @@ export type BrowserCard = ScoredCard & { held?: string[] };
  * what is already in.
  */
 export function Browser({
-  deck, settled, rev, query, setQuery, extraAxes, themePackages, held, onAdd, onRemove, onOpen, searchRef, onHide, brawl = false, size = 100,
+  deck, settled, rev, query, setQuery, extraAxes, themePackages, held, onAdd, onRemove, onOpen, searchRef, onHide, brawl = false, size = 100, maxCopies = 1,
 }: {
   /** Hides the card search column (the deck gets its width). */
   onHide: () => void;
@@ -65,6 +65,8 @@ export function Browser({
   brawl?: boolean;
   /** Cards in a full deck (60 in Standard Brawl). */
   size?: number;
+  /** Copies of a nonland card the deck may hold: 4 in a constructed deck, so "+" stays until then. */
+  maxCopies?: number;
 }) {
   const notify = useNotify();
   const [text, setText] = useState(query.q);
@@ -269,7 +271,7 @@ export function Browser({
                           &minus;
                         </button>
                       )}
-                      {(!entry || c.roles.includes('land')) && (
+                      {(!entry || c.roles.includes('land') || entry.qty < maxCopies) && (
                         <button
                           type="button"
                           className="tile-btn tile-btn-add"

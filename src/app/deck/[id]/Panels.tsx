@@ -9,6 +9,7 @@ import { CardImage, ColorPip, Gauge } from '../../components/card';
 import { HeldMark, heldText } from '../../components/held';
 import type { AnalyzeResponse, CardLookup, ClientCard, ConflictReport, HeldBy, RatingKey } from '../../lib/api';
 import { AXIS_IDS, BAND_VAR, BRACKETS, ROLE_LABEL, axisLabel, bandOf, bracketName, brokenRules, fmtPrice, fmtRatingChange } from '../../lib/ui';
+import { formatLabel, isConstructedFormat } from '../../lib/formats';
 
 export type PanelId = 'rating' | 'packages' | 'bracket' | 'themes' | 'improve' | 'network';
 
@@ -170,8 +171,10 @@ export function RatingPanel({
   onWanted: (role: Role, n: number | null) => void;
 }) {
   const { rating, summary, targets } = analysis;
-  const std = analysis.format === 'standardbrawl';
+  const con = isConstructedFormat(analysis.format);
+  const std = analysis.format === 'standardbrawl' || con;
   const size = std ? 60 : 100;
+  const conOff = con ? `Not available for ${formatLabel(analysis.format)} decks yet: it swaps single cards and assumes a commander. Click a fix below to see cards that solve it.` : null;
   const defaults = analysis.defaultTargets ?? targets;
   // Ramp, Card draw and Removal are the core packages: their wanted count is the package's target
   // (at least 8), the same number the Packages tab shows and pins.
@@ -208,6 +211,11 @@ export function RatingPanel({
         {rating.notes?.map((note) => (
           <p key={note} className="mt-2 text-[0.8rem] text-smoke" data-testid="rating-note">{note}</p>
         ))}
+        {con && (
+          <p className="mt-2 text-[0.8rem] text-smoke" data-testid="constructed-tools-note">
+            Fix deck, Improve, Suggest swaps and Add one are not available for {formatLabel(analysis.format)} decks yet: they swap single cards and assume a commander. Use Build, the card search, and the fixes below (a click shows cards that solve one).
+          </p>
+        )}
         {rating.violations.length > 0 && (
           <ul className="mt-3 grid gap-1.5" data-testid="violations">
             {rating.violations.map((v, i) => (
@@ -241,6 +249,7 @@ export function RatingPanel({
                         type="button"
                         className="btn btn-sm"
                         disabled={!!busy || deck.commanders.length === 0}
+                        hidden={con}
                         onClick={() => onFixPart(s.key as RatingKey)}
                         aria-label={`${fixing ? 'Fixing' : 'Fix'} ${s.label.toLowerCase()}`}
                         title={
@@ -280,7 +289,7 @@ export function RatingPanel({
                     )}
                   </ul>
                 )}
-                {ADD_ONE_FOR[s.key] && (
+                {ADD_ONE_FOR[s.key] && !con && (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {ADD_ONE.filter((a) => ADD_ONE_FOR[s.key].includes(a.role)).map((a) => (
                       <button key={a.role} type="button" className="btn btn-sm btn-quiet" disabled={!!busy || deck.commanders.length === 0} onClick={() => onAddOne(a.role)} title={`Suggest a few ways to bring in ${a.noun}, each with the card to cut for it`} data-testid={`rating-add-${a.role}`}>
@@ -322,7 +331,7 @@ export function RatingPanel({
         </ul>
       </Section>
 
-      <Section title="Wanted counts" aside={anyWanted ? 'set by you' : std ? 'defaults for Standard Brawl' : `defaults for Bracket ${deck.targetBracket}`}>
+      <Section title="Wanted counts" aside={anyWanted ? 'set by you' : std ? `defaults for ${formatLabel(analysis.format)}` : `defaults for Bracket ${deck.targetBracket}`}>
         <p className="mb-2.5 text-[0.84rem] text-ash">How many of each this deck should run. The rating, the card scores and the builder all aim for your number.</p>
         <ul className="grid gap-1.5" data-testid="wanted-counts">
           {WANTED.map(({ role, label }) => {
@@ -345,7 +354,7 @@ export function RatingPanel({
         </ul>
       </Section>
 
-      <Section title={std ? 'Roles against the plan for Standard Brawl' : 'Roles against the plan for this bracket'} aside="the same counts as the Packages tab">
+      <Section title={std ? `Roles against the plan for ${formatLabel(analysis.format)}` : 'Roles against the plan for this bracket'} aside="the same counts as the Packages tab">
         <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[0.86rem]" data-testid="role-coverage">
           {analysis.roles.map((need) => {
             const off = need.short > 0 || need.over > 0;
@@ -678,11 +687,11 @@ export function ThemesPanel({
 
   return (
     <div data-testid="panel-themes">
-      <Section title="What this deck is about" aside={deck.themeWeights ? 'set by you' : 'read from the commander'}>
+      <Section title="What this deck is about" aside={deck.themeWeights ? 'set by you' : isConstructedFormat(analysis.format) ? 'read from the cards in the deck' : 'read from the commander'}>
         <p className="mb-3 text-[0.86rem] text-ash">
           Every card is scored on how well it serves these themes. Move a slider and the whole pool is scored again.
         </p>
-        {ids.length === 0 && <p className="text-ash">No theme yet. Add one below, or pick a commander.</p>}
+        {ids.length === 0 && <p className="text-ash">{isConstructedFormat(analysis.format) ? 'No theme yet. Add one below; the builds then lean on it.' : 'No theme yet. Add one below, or pick a commander.'}</p>}
         {focusLabels.length > 0 && (
           <p className="mb-3 text-[0.86rem]" data-testid="theme-focus-line">
             Focused on {focusLabels.length > 1 ? `${focusLabels.slice(0, -1).join(', ')} and ${focusLabels[focusLabels.length - 1]}` : focusLabels[0]}
@@ -741,7 +750,7 @@ export function ThemesPanel({
             Focus on {focusCount || 'these'}
           </button>
           <button type="button" className="btn" disabled={!deck.themeWeights} onClick={() => { order.current = []; onReset(); }} data-testid="theme-reset">
-            Reset to the commander
+            {isConstructedFormat(analysis.format) ? 'Reset to what the deck shows' : 'Reset to the commander'}
           </button>
         </div>
       </Section>

@@ -16,6 +16,7 @@ import { Section } from '../components/Section';
 import { useBuildFormat, useCollections, useNotify } from '../components/Shell';
 import { getPackages, listDecks, type ClientCard, type ColorLetter, type DeckTile, type PackagesResponse } from '../lib/api';
 import { COLOR_NAME, COLOR_ORDER, isAbort } from '../lib/ui';
+import { commanderOnly } from '../components/NotInFormat';
 
 const STORAGE_KEY = 'cf-package-colors';
 /** The library the odds draw from: 99 cards, 59 in Standard Brawl. */
@@ -38,7 +39,9 @@ function colourWords(colors: readonly ColorLetter[]): string {
 
 const deckColors = (d: DeckTile): Set<string> => new Set(d.commanders.flatMap((c) => c.colorIdentity));
 
-export default function PackagesPage() {
+export default commanderOnly(PackagesPage, 'Packages');
+
+function PackagesPage() {
   const notify = useNotify();
   const router = useRouter();
   const { active } = useCollections();

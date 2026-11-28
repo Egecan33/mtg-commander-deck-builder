@@ -6,6 +6,8 @@ import { Menu, type MenuItem } from '../../components/Menu';
 import { Section } from '../../components/Section';
 import { NO_STANDARD_BRAWL } from '../../lib/ui';
 import type { ArenaRarity, ArenaReport, CardLookup, CollectionInfo, Format } from '../../lib/api';
+import { CONSTRUCTED_FORMATS, formatLabel, isConstructedFormat } from '../../lib/formats';
+import type { ArenaFormat } from '@/engine/types';
 
 const ORDER: readonly ArenaRarity[] = ['common', 'uncommon', 'rare', 'mythic'];
 export const RARITY_LETTER: Record<ArenaRarity, string> = { common: 'C', uncommon: 'U', rare: 'R', mythic: 'M' };
@@ -28,13 +30,16 @@ export function FormatChip({
   /** Cards the card data holds as legal in Standard Brawl; 0 means the cards sync has not brought that legality yet. */
   standardBrawlCards?: number;
   /** MTG Arena decks: changes only the deck's Arena format (Brawl or Standard Brawl). */
-  onSwitch?: (to: 'brawl' | 'standardbrawl') => void;
+  onSwitch?: (to: ArenaFormat) => void;
 }) {
+  const con = isConstructedFormat(format);
   const arena = format === 'brawl' || format === 'standardbrawl';
-  const name = format === 'standardbrawl' ? 'Standard Brawl' : format === 'brawl' ? 'Brawl' : 'Commander';
+  const name = formatLabel(format);
   const label = `${collection?.name ?? (arena ? 'MTG Arena' : 'Physical')} · ${name}`;
   const title =
-    format === 'standardbrawl'
+    con
+      ? `Built for MTG Arena ${name}: 60 cards or more, up to four copies of a card, no commander, your wildcards as the budget`
+      : format === 'standardbrawl'
       ? 'Built for MTG Arena Standard Brawl: 60 cards, Standard cards only, your wildcards as the budget'
       : format === 'brawl'
         ? 'Built for MTG Arena: Brawl rules, Arena cards only, your wildcards as the budget'
@@ -51,7 +56,19 @@ export function FormatChip({
       testId: 'deck-switch-format',
     });
   }
-  if (other) {
+  if (con && onSwitch) {
+    // Another constructed format: the same deck against another card pool. (A Brawl deck needs a commander: not offered from here.)
+    for (const to of CONSTRUCTED_FORMATS.filter((f) => f !== format)) {
+      items.push({
+        label: `Switch to ${formatLabel(to)}`,
+        description: `Its cards stay as they are; it is then checked against the ${formatLabel(to)} card pool.`,
+        onSelect: () => onSwitch(to),
+        disabled: busy,
+        testId: `deck-switch-${to}`,
+      });
+    }
+  }
+  if (other && !con) {
     items.push({
       label: `Move to ${other.name}`,
       description: `Its cards stay as they are; it is then checked under ${other.kind === 'arena' ? 'MTG Arena Brawl' : 'Commander'} rules.`,
@@ -133,6 +150,7 @@ export function CraftSection({ report, lookup, onOpen, onClose }: { report: Aren
             known={!!lookup[l.oracleId]}
             size="S"
             stats={[
+              ...((l.copies ?? 1) > 1 ? [{ label: '', value: `×${l.copies}`, title: 'Copies to craft' }] : []),
               ...(l.set && l.number ? [{ label: '', value: `${l.set} ${l.number}`, title: 'The Arena printing to craft' }] : []),
               rarityStat(l.rarity),
             ]}

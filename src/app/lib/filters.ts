@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { Bracket } from '@/engine/types';
+import type { ArenaFormat, Bracket } from '@/engine/types';
+import { asArenaFormat } from './formats';
 
 /*
  * The shared filters: one store for every page, kept in localStorage so a choice made on one page
@@ -21,8 +22,8 @@ export interface Filters {
   freeOnly: boolean | null;
   /** MTG Arena decks: only what my wildcards can craft (on by default). */
   craftOnly: boolean;
-  /** MTG Arena: the format new decks are built in and the Commanders list shows ('brawl' or 'standardbrawl'). */
-  arenaFormat: 'brawl' | 'standardbrawl';
+  /** MTG Arena: the format new decks are built in and the Commanders list shows (Brawl, Standard Brawl, or a 60-card constructed format). */
+  arenaFormat: ArenaFormat;
   size: TileSize;
   view: ViewMode;
   /** A page's grouping id ("role", "type", ...). Pages check it against their own options. */
@@ -79,7 +80,7 @@ export function readFilters(storage: Pick<Storage, 'getItem'> | null): Filters {
     ownedOnly: flag(get('ownedOnly')) ?? DEFAULT_FILTERS.ownedOnly,
     freeOnly: flag(get('freeOnly')),
     craftOnly: flag(get('craftOnly')) ?? DEFAULT_FILTERS.craftOnly,
-    arenaFormat: get('arenaFormat') === 'standardbrawl' ? 'standardbrawl' : DEFAULT_FILTERS.arenaFormat,
+    arenaFormat: asArenaFormat(get('arenaFormat')),
     size: size === 'S' || size === 'M' || size === 'L' ? size : DEFAULT_FILTERS.size,
     view: view === 'grid' || view === 'list' ? view : DEFAULT_FILTERS.view,
     groupBy: get('groupBy') ?? DEFAULT_FILTERS.groupBy,

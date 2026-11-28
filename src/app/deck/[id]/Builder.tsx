@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { commanderHref } from '../../lib/links';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { packageMinimum } from '@/engine/format';
+import { formatLabel, isConstructedFormat, packageMinimum } from '@/engine/format';
 import { isPackageId, packageDef, pinPackage } from '@/engine/packages';
 import type { Bracket, CardScore, Color, Deck, Fix, ImproveGoals, PackageId, Role, SwapProposal } from '@/engine/types';
 import { CardDetail } from '../../components/CardDetail';
@@ -41,6 +41,9 @@ const PANELS: { id: PanelId; label: string }[] = [
   { id: 'improve', label: 'Improve' },
   { id: 'network', label: 'Network' },
 ];
+/** Tabs a constructed deck does not have: they are built on a commander and on single-card swaps. */
+const CON_HIDDEN_PANELS: readonly PanelId[] = ['bracket', 'packages', 'improve'];
+const CON_COLORS: readonly Color[] = ['W', 'U', 'B', 'R', 'G'];
 const WEAKEST = 5;
 const NO_HELD: HeldBy = {};
 const isBasicLand = (card: ClientCard): boolean => /\bBasic\b.*\bLand\b/.test(card.typeLine);
@@ -162,12 +165,16 @@ export function Builder({ id }: { id: string }) {
   // The deck's own settings, not the last analysis: after a switch the old analysis still carries the old format.
   const format: Format = deckCollection ? (deckCollection.kind === 'arena' ? (deck?.arenaFormat ?? 'brawl') : 'commander') : analysis ? analysis.format : 'commander';
   const brawl = format !== 'commander';
-  const std = format === 'standardbrawl';
-  // Cards in a full deck: 60 in Standard Brawl, 100 otherwise.
+  // A 60-card constructed format (Standard, Pioneer, ...): no commander, up to four copies, sixty is a minimum.
+  const con = isConstructedFormat(format);
+  // The 60-card formats have no brackets.
+  const std = format === 'standardbrawl' || con;
+  // Cards in a full deck: 60 in Standard Brawl and constructed, 100 otherwise.
   const DECK_SIZE = std ? 60 : 100;
   useEffect(() => {
     if (std) setPanel((p) => (p === 'bracket' ? 'rating' : p));
-  }, [std]);
+    if (con) setPanel((p) => (CON_HIDDEN_PANELS.includes(p) ? 'rating' : p));
+  }, [std, con]);
   const { craftOnly } = useFilters();
   const [moving, setMoving] = useState(false);
   // "Cards to craft" of a Brawl deck, shown above the deck sections.
@@ -193,7 +200,7 @@ export function Builder({ id }: { id: string }) {
         setDeck(res.deck);
         setSettled(res.deck);
         // Optional per-commander play data; answers 'off' at once unless switched on under Card data.
-        if (res.deck.commanders.length && res.format !== 'standardbrawl') {
+        if (res.deck.commanders.length && res.format !== 'standardbrawl' && !isConstructedFormat(res.format)) {
           loadEdhrec(res.deck.commanders, res.deck.targetBracket).then(
             (r) => {
               if (r.status === 'ready') setRev((n) => n + 1);
@@ -466,14 +473,15 @@ export function Builder({ id }: { id: string }) {
   const addFromBrowser = useCallback(
     (card: BrowserCard) => {
       const d = deckRef.current;
-      if (d && deckCount(d) >= DECK_SIZE) {
+      // Sixty is a minimum in a constructed deck: a card is simply added.
+      if (!con && d && deckCount(d) >= DECK_SIZE) {
         openCard(card);
         setRevealFor(card.oracleId);
         return;
       }
       add(card);
     },
-    [add, openCard],
+    [add, openCard, con, DECK_SIZE],
   );
   const closeDetail = useCallback(() => {
     setDetail(null);
@@ -747,7 +755,7 @@ export function Builder({ id }: { id: string }) {
       await moveDeck(id, deck, to.id);
       dirty.current = false;
       switched.current = true;
-      await switchTo(to.id, `Moved to your ${to.name} collection: it is now checked as a ${to.kind === 'arena' ? (deck.arenaFormat === 'standardbrawl' ? 'Standard Brawl' : 'Brawl') : 'Commander'} deck.`);
+      await switchTo(to.id, `Moved to your ${to.name} collection: it is now checked as a ${to.kind === 'arena' ? formatLabel(deck.arenaFormat ?? 'brawl') : 'Commander'} deck.`);
     } catch (e) {
       notify.error(e);
     } finally {
@@ -758,7 +766,7 @@ export function Builder({ id }: { id: string }) {
   // "Switch to Brawl / Standard Brawl": only the deck's arenaFormat changes; it is then checked again under the other rules.
   const switchFormat = (to: ArenaFormat) => {
     if (!deck || to === (deck.arenaFormat ?? 'brawl')) return;
-    const full = to === 'standardbrawl' ? 60 : 100;
+    const full = to === 'brawl' ? 100 : 60;
     const total = deckCount(deck);
     // What was suggested or fixed under the old rules may not be legal under the new ones.
     setProposals(null);
@@ -767,7 +775,7 @@ export function Builder({ id }: { id: string }) {
     mutate((d) => {
       const { arenaFormat: _drop, ...rest } = d;
       void _drop;
-      return to === 'standardbrawl' ? { ...rest, arenaFormat: 'standardbrawl' } : rest;
+      return to === 'brawl' ? rest : { ...rest, arenaFormat: to };
     });
     // Standard Brawl never asked for play data; Brawl does, and a switch is the only time it has none yet.
     // Answers 'off' at once unless EDHREC is switched on under Card data.
@@ -779,9 +787,11 @@ export function Builder({ id }: { id: string }) {
         () => {},
       );
     }
-    const where = to === 'standardbrawl' ? 'Standard Brawl' : 'Brawl';
+    const where = formatLabel(to);
     notify.info(
-      total > full
+      isConstructedFormat(to)
+        ? `Switched to ${where}: the deck is checked under its rules and card pool.`
+        : total > full
         ? `Switched to ${where}: ${total - full} cards over the limit; Fix deck can cut them.`
         : total < full
           ? `Switched to ${where}: ${full - total} cards short; Build can fill them.`
@@ -926,12 +936,15 @@ export function Builder({ id }: { id: string }) {
       {offer && <BoxMatchOffer name={offer.name} busy={linking} onLink={() => void linkMatch()} />}
     </>
   ) : null;
-  const canCommand = !!detailCard && /Legendary|can be your commander/i.test(detailCard.typeLine) && deck.commanders.length < 2 && !detailIsCommander;
-  const noCommander = deck.commanders.length === 0;
+  const canCommand = !con && !!detailCard && /Legendary|can be your commander/i.test(detailCard.typeLine) && deck.commanders.length < 2 && !detailIsCommander;
+  // A constructed deck is built from its colours: nothing waits for a commander there.
+  const noCommander = deck.commanders.length === 0 && !con;
+  const conOff = con ? `Not available for ${formatLabel(format)} decks yet: this tool swaps single cards and assumes a commander. Use Build, the card search and the rating's fixes.` : undefined;
+  const deckColors: Color[] = con ? (deck.colors ?? CON_COLORS.filter((c) => deck.main.some((e) => !lookup[e.oracleId]?.roles.includes('land') && lookup[e.oracleId]?.colorIdentity.includes(c)))) : [];
   // Fix deck's number: the rating's fixes Fix deck can act on (not advice such as "Plays like Bracket 2"),
   // plus every rule the deck breaks.
   const problems = rating ? rating.subscores.reduce((n, s) => n + s.fixes.filter((f) => f.actionable).length, 0) + rating.violations.length : 0;
-  const fixTitle = !rating
+  const fixTitle = conOff ? conOff : !rating
     ? 'Reading the deck'
     : noCommander
       ? 'Choose a commander first'
@@ -966,7 +979,30 @@ export function Builder({ id }: { id: string }) {
     <div className="flex h-full flex-col" data-testid="builder">
       <header className="flex shrink-0 items-center gap-4 border-b border-slag bg-anvil px-4 py-2.5">
         <div className="flex shrink-0 gap-1.5">
-          {deck.commanders.length === 0 && (
+          {con && (
+            <div className="flex h-[5.4rem] w-[9rem] flex-col justify-center rounded-md border border-slag px-2 text-[0.75rem] text-ash" data-testid="deck-colours" title="The colours the deck is built in: builds and the card search stay inside them. No rule holds a card to them.">
+              <span>Deck colours</span>
+              <span className="mt-1 flex gap-1">
+                {CON_COLORS.map((c) => {
+                  const on = deckColors.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={on}
+                      title={COLOR_NAME[c]}
+                      className={`rounded-full ${on ? 'outline outline-2 outline-offset-1 outline-brass' : 'opacity-40 hover:opacity-80'}`}
+                      onClick={() => mutate((d) => ({ ...d, colors: CON_COLORS.filter((x) => (x === c ? !on : deckColors.includes(x))) }))}
+                      data-testid={`deck-colour-${c}`}
+                    >
+                      <ColorPip color={c} size="1.15rem" />
+                    </button>
+                  );
+                })}
+              </span>
+            </div>
+          )}
+          {deck.commanders.length === 0 && !con && (
             <div className="flex h-[5.4rem] w-[9rem] items-center rounded-md border border-dashed border-smoke px-2 text-[0.8rem] text-ash">
               No commander. Open a legendary creature and choose “Make commander”.
             </div>
@@ -996,7 +1032,7 @@ export function Builder({ id }: { id: string }) {
             data-testid="deck-name"
           />
           <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1">
-            <span className={`chip ${count === DECK_SIZE ? 'text-bone' : 'border-band-mid text-band-mid'}`} data-testid="deck-count">{count} / {DECK_SIZE}</span>
+            <span className={`chip ${(con ? count >= DECK_SIZE : count === DECK_SIZE) ? 'text-bone' : 'border-band-mid text-band-mid'}`} title={con ? 'Sixty cards is the minimum; a deck may hold more.' : undefined} data-testid="deck-count">{count} / {DECK_SIZE}</span>
             <FormatChip format={format} collection={deckCollection} other={otherCollection} busy={moving || !!busy} onMove={(to) => void moveTo(to)} onSwitch={switchFormat} standardBrawlCards={status?.counts.standardBrawl} />
             {manual && (
               <button
@@ -1015,7 +1051,7 @@ export function Builder({ id }: { id: string }) {
               <button
                 type="button"
                 className={`chip ${rating.legal ? 'border-band-top text-band-top' : broken.length ? 'border-band-low text-band-low' : ''}`}
-                title={rating.legal ? `Follows every ${std ? 'MTG Arena Standard Brawl' : brawl ? 'MTG Arena Brawl' : 'Commander'} deck-building rule` : rating.violations.map((v) => v.message).join('\n')}
+                title={rating.legal ? `Follows every ${brawl ? `MTG Arena ${formatLabel(format)}` : 'Commander'} deck-building rule` : rating.violations.map((v) => v.message).join('\n')}
                 onClick={() => setPanel('rating')}
                 data-testid="legality"
               >
@@ -1041,7 +1077,7 @@ export function Builder({ id }: { id: string }) {
                 )}
                 {analysis.unknown.length > 0 && <span className="chip border-band-low text-band-low">{analysis.unknown.length} unknown</span>}
                 {analysis.edhrec !== 'ready' && (
-                  <span className="text-[0.75rem] text-smoke" title={std ? 'EDHREC has no data for Standard Brawl.' : 'EDHREC play data is off or not available. It can be switched on under Card data.'}>Scored from card text and tags</span>
+                  <span className="text-[0.75rem] text-smoke" title={std ? `EDHREC has no data for ${formatLabel(format)}.` : 'EDHREC play data is off or not available. It can be switched on under Card data.'}>Scored from card text and tags</span>
                 )}
               </>
             )}
@@ -1087,7 +1123,7 @@ export function Builder({ id }: { id: string }) {
               ref={fixButton}
               type="button"
               className="btn btn-sm btn-primary"
-              disabled={!!busy || !rating || problems === 0 || noCommander}
+              disabled={!!busy || !rating || problems === 0 || noCommander || con}
               onClick={() => void runFix()}
               title={fixTitle}
               data-testid="fix-deck"
@@ -1102,7 +1138,7 @@ export function Builder({ id }: { id: string }) {
               items={[
                 {
                   label: 'Auto-build',
-                  description: `A new ${DECK_SIZE}-card deck around the commander. Locked cards stay.`,
+                  description: con ? 'A new 60-card deck in the deck colours and theme, in playsets. Locked cards stay.' : `A new ${DECK_SIZE}-card deck around the commander. Locked cards stay.`,
                   onSelect: () => void rebuild('auto', 'auto', 1),
                   disabled: !!busy || noCommander,
                   title: noCommander ? 'Choose a commander first' : undefined,
@@ -1126,7 +1162,7 @@ export function Builder({ id }: { id: string }) {
                 },
               ]}
             />
-            <button type="button" className="btn btn-sm" onClick={() => setPanel('improve')} title="Open the Improve tab: find improvements, suggest swaps, add one card" data-testid="improve">
+            <button type="button" className="btn btn-sm" disabled={con} onClick={() => setPanel('improve')} title={conOff ?? 'Open the Improve tab: find improvements, suggest swaps, add one card'} data-testid="improve">
               Improve
             </button>
             <Menu
@@ -1202,7 +1238,8 @@ export function Builder({ id }: { id: string }) {
             searchRef={searchRef}
             onHide={() => setFilters({ browser: false })}
             brawl={brawl}
-            size={DECK_SIZE}
+            size={con ? Number.MAX_SAFE_INTEGER : DECK_SIZE}
+            maxCopies={con ? 4 : 1}
           />
         )}
         {panel === 'network' && (
@@ -1256,7 +1293,7 @@ export function Builder({ id }: { id: string }) {
         />}
         <aside className="flex min-h-0 flex-col border-l border-slag bg-anvil" aria-label="Deck analysis">
           <div className="flex shrink-0 flex-wrap border-b border-slag" role="tablist">
-            {PANELS.filter((p) => !(std && p.id === 'bracket')).map((p) => (
+            {PANELS.filter((p) => !(std && p.id === 'bracket') && !(con && CON_HIDDEN_PANELS.includes(p.id))).map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -1319,7 +1356,7 @@ export function Builder({ id }: { id: string }) {
                   onFocus={setNetworkFocus}
                   onOpen={openCard}
                   onSwap={() => void runFix('synergy')}
-                  busy={busy !== null}
+                  busy={busy !== null || con}
                 />
               ) : <p className="p-4 text-ash" data-testid="panel-network">Reading how the cards connect</p>
             ) : panel === 'themes' ? (
@@ -1399,10 +1436,10 @@ export function Builder({ id }: { id: string }) {
                 </button>
               ) : detailEntry ? (
                 <>
-                  <button type="button" className="btn btn-primary" onClick={() => void suggestFor(detail)} data-testid="detail-replace">Suggest swaps for this card</button>
+                  {!con && <button type="button" className="btn btn-primary" onClick={() => void suggestFor(detail)} data-testid="detail-replace">Suggest swaps for this card</button>}
                   <button type="button" className="btn btn-danger" onClick={() => remove(detail)} data-testid="detail-remove">Remove from the deck</button>
                   <button type="button" className="btn" onClick={() => lock(detail)} data-testid="detail-lock">{detailEntry.locked ? 'Unlock' : 'Lock in the deck'}</button>
-                  {detailCard?.roles.includes('land') && <button type="button" className="btn" onClick={() => add(detail)}>Add another copy ({detailEntry.qty} now)</button>}
+                  {(detailCard?.roles.includes('land') || (con && detailEntry.qty < 4)) && <button type="button" className="btn" onClick={() => add(detail)} data-testid="detail-add-copy">Add another copy ({detailEntry.qty} now)</button>}
                 </>
               ) : swapHere ? null : (
                 <button type="button" className="btn btn-primary" disabled={!detailCard || !!detailScore?.gate} onClick={() => add(detail)} data-testid="detail-add">

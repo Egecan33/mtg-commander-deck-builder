@@ -101,7 +101,8 @@ const blank = (bracket: Bracket, scope: DiscoverScope, freeOnly: boolean, status
 
 const withCards = (job: Job): DiscoverState => {
   const s = job.state;
-  const ids = s.entries.flatMap((e) => [e.commander.oracleId, ...e.tiers.flatMap((t) => t.buys)]);
+  // An archetype's decks are listed card by card on the page (there is no commander page to open).
+  const ids = s.entries.flatMap((e) => [e.commander.oracleId, ...e.tiers.flatMap((t) => (e.key ? [...t.buys, ...t.deck.main.map((x) => x.oracleId)] : t.buys))]);
   return { ...s, ms: s.status === 'running' ? Date.now() - job.started : s.ms, cards: cardLookup(ids) };
 };
 

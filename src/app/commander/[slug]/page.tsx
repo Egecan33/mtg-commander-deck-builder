@@ -4,8 +4,11 @@ import { useParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { safeDecode } from '@/app/lib/links';
 import { CommanderPage } from './CommanderPage';
+import { commanderOnly } from '../../components/NotInFormat';
 
-export default function Page() {
+export default commanderOnly(Page, 'Commander pages');
+
+function Page() {
   const { slug } = useParams<{ slug: string }>();
   return (
     <Suspense fallback={null}>

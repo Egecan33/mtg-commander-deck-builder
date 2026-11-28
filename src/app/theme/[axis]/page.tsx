@@ -16,8 +16,11 @@ import { ApiError, getTheme, type ColorLetter, type ThemeResponse } from '../../
 import { useFilters } from '../../lib/filters';
 import { safeDecode } from '../../lib/links';
 import { isAbort } from '../../lib/ui';
+import { commanderOnly } from '../../components/NotInFormat';
 
-export default function ThemePage() {
+export default commanderOnly(ThemePage, 'Theme pages');
+
+function ThemePage() {
   const { axis } = useParams<{ axis: string }>();
   const notify = useNotify();
   const { bracket, size, ready } = useFilters();
