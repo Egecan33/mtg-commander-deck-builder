@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-App%20Router-000000.svg)
-![Tests](https://img.shields.io/badge/tests-460%2B%20passing-2ea44f.svg)
+![Tests](https://img.shields.io/badge/tests-1100%2B%20passing-2ea44f.svg)
 ![Runs locally](https://img.shields.io/badge/runs-100%25%20local-8a63d2.svg)
 
 ![The deck builder: card browser, deck and rating side by side](docs/screenshots/04-builder-lathril-b3.png)
@@ -35,6 +35,13 @@ It runs on your machine. Card data and about 66,000 card images are downloaded o
 - **Build and improve from one collection.** A box beside the deck buttons, "Only my Physical collection" or "Only my MTG Arena collection", keeps Auto-build, Fill the rest, Suggest swaps, Improve, add-one and replace-a-card inside the collection picked in the top bar (basic lands are always allowed). It is remembered.
 - **Copy for Arena.** One button copies the deck in the form MTG Arena imports (Decks, Import) and lists any card of the deck Arena does not have, checked against your own Arena install.
 - **MTG Arena sync.** If Arena is installed on the computer (macOS or Windows; standalone, Steam or Epic), the app reads Arena's own local files on start and on "Sync Arena": `Player.log` for your decks and draft or sealed pools, and Arena's card database to turn its card numbers into names. Nothing leaves the computer and your Wizards account is never used. See [What the Arena sync can see](#what-the-arena-sync-can-see).
+- **Arena formats.** On the MTG Arena collection a deck can be Brawl (100 cards), Standard Brawl (60), or 60-card Standard, Alchemy, Pioneer, Historic or Timeless, each with its own rules and legality. Builds stay inside the copies you own or the wildcards you allow per rarity, and the deck page says how many wildcards a deck still needs. Wildcards are read from Arena or typed in.
+- **Meta decks and what to craft.** Opt-in ("Refresh meta" on Discover): fetches the current metagame of a constructed format from MTGTop8, compares each meta deck with your Arena collection and lists what is left to craft. Timeless is not covered by the source.
+- **Fix deck.** One button makes a deck legal and complete, brings it inside its bracket, then works through the rating's own fixes one problem at a time. Every change has a one-line reason, and a card you add comes with the deck card it could replace.
+- **Packages.** Each deck is planned as packages of at least eight cards: the jobs every deck needs plus the commander's own themes. The Packages tab shows them with the odds of drawing each, "Complete package" fills a short one, and the Packages page lists the best packages your collection holds per colour.
+- **Deck network.** A 3D map of how the deck's cards connect (combos, cards that feed each other, typal, the commander), with clusters, a cohesion number, the cards that connect to nothing and a button to swap those.
+- **A page for every commander.** Card recommendations by section, the average deck and its charts, combos, similar commanders, packages and your own decks with it. A searchable Commanders list and a page per theme sit beside it.
+- **Boxes and built decks.** Add a whole fixed-content product (Commander deck, Secret Lair drop, starter deck) to the Physical collection as a box, and mark the decks you have sleeved as built. A "!" marks every card a deck would have to take out of a box or another built deck.
 - **Best from collection.** Ranks the commanders you own by the deck your own cards can build at a bracket, and shows how much better each gets with 5, 10, 15 or 20 purchases, with the buy list, its price, and one click to create the deck or proxy the buys. A switch turns it around: the commanders you do **not** own, ranked by the deck your cards already build around them, with the commander as the one card to get.
 - **Directed improve.** Tell an improve run what you want: change at most N cards, aim for another bracket, more win conditions, removal, card draw or ramp, or lean into one theme. Each swap says which goal it serves. "Add one" buttons suggest a single card of a kind with the card to cut for it, and each deck can set its own wanted counts (win conditions default to 4–6). When the engine thinks a change is not an improvement it still offers it, marked with its objection.
 - **Proxies.** Put any card, the cards an improve run proposes, or the cards of a deck you do not own on a proxy list, then print true-size playtest sheets (63 × 88 mm, nine per A4 or US Letter page, cut marks, optional back faces and a "not for sale" label) or download the images as a zip.
@@ -96,6 +103,8 @@ Open <http://localhost:3210>.
 
 `products` runs last, so a failed MTGJSON download does not stop the other steps.
 
+`pnpm sync meta` is not part of `all`: it fetches constructed metagame lists from MTGTop8 and runs only when you ask for it (or press "Refresh meta" on Discover).
+
 Everything lands in `data/`, which is gitignored. Run any step alone with `pnpm sync <step>`; all steps resume where they stopped.
 
 **When Wizards updates the banned list or Game Changers:** run `pnpm sync cards tags features`. No list is hardcoded.
@@ -141,6 +150,7 @@ Stack: Next.js, React, TypeScript, Tailwind, SQLite (better-sqlite3), Vitest, Pl
 - Scores are rule- and data-based heuristics, not a simulation. They are a strong second opinion, not a verdict.
 - Brackets are about intent. The app reports the minimum bracket the hard rules force and an estimate of how the deck plays; Brackets 1 and 5 are yours to declare.
 - Unusual one-of-a-kind mechanics may be read weakly from a commander's text; use the theme sliders.
+- In the 60-card constructed formats the rating measures structure (mana, curve, roles), not how strong the deck is in the metagame. There is no sideboard, and Fix deck, Improve and swap suggestions are not available there.
 - Desktop layout only. English cards only.
 
 ## Data and credits
@@ -150,6 +160,7 @@ This project ships no card images and no bulk data; it downloads them to your ma
 - **[Scryfall](https://scryfall.com)** — card data, images and Tagger tags. Not affiliated with or endorsed by Scryfall.
 - **[Commander Spellbook](https://commanderspellbook.com)** — combo data.
 - **[MTGJSON](https://mtgjson.com)** — card lists of fixed-content products.
+- **[MTGTop8](https://www.mtgtop8.com)** — constructed metagame lists, opt-in.
 - **[EDHREC](https://edhrec.com)** — optional per-commander statistics, opt-in.
 - **Frank Karsten** — mana base mathematics.
 

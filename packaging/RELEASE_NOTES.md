@@ -1,5 +1,16 @@
 Commander Forge builds, scores, rates and improves Magic: The Gathering Commander decks on your own computer. These downloads include their own Node.js, so there is nothing else to install.
 
+**New in 2.4**
+- Arena formats: on the MTG Arena collection a deck can be Brawl (100 cards), Standard Brawl (60), or 60-card Standard, Alchemy, Pioneer, Historic or Timeless. Builds stay inside the copies you own or the wildcards you allow per rarity, and the deck page says how many wildcards a deck needs.
+- Meta decks and what to craft: "Refresh meta" on Discover fetches a constructed format's current metagame from MTGTop8 (opt-in, no Timeless), compares each meta deck with your Arena collection and lists what is left to craft.
+- Fix deck: one button makes a deck legal and complete, brings it inside its bracket, then works through the rating's fixes one at a time, each with a reason. A card you add comes with the deck card it could replace.
+- Packages: each deck is planned as packages of at least eight cards, with the odds of drawing each, "Complete package", and a Packages page of the best packages in your collection.
+- Deck network: a 3D map of how the deck's cards connect, with clusters, a cohesion number and the cards that connect to nothing.
+- A page for every commander: card recommendations, the average deck, combos, similar commanders and your decks; a searchable Commanders list and theme pages.
+- Boxes and built decks: add a whole Commander deck, Secret Lair drop or starter deck to the Physical collection, mark decks as built, and see a "!" on cards a deck would take from a box or another built deck.
+- One fuzzy search in every search box; colour-source warnings recalculated; Discover no longer holds up other requests.
+- After updating, refresh card data once on the Card data page: the new formats need legality data this version fetches.
+
 **New in 2.3**
 - "Only my Physical collection" / "Only my MTG Arena collection": a box beside the deck buttons keeps Auto-build, Fill the rest, Reroll, Suggest swaps, Improve, add-one and replace-a-card inside the collection picked in the top bar. Basic lands are always allowed, and the choice is remembered.
 - "Copy for Arena": copies the deck in the form MTG Arena imports (Decks, Import) and lists any card of the deck that Arena does not have, checked against your own Arena install.
