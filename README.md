@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-App%20Router-000000.svg)
-![Tests](https://img.shields.io/badge/tests-1100%2B%20passing-2ea44f.svg)
+[![CI](https://github.com/Egecan33/mtg-commander-deck-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/Egecan33/mtg-commander-deck-builder/actions/workflows/ci.yml)
 ![Runs locally](https://img.shields.io/badge/runs-100%25%20local-8a63d2.svg)
 
 ![The deck builder: card browser, deck and rating side by side](docs/screenshots/04-builder-lathril-b3.png)
